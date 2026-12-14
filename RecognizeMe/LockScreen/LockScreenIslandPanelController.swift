@@ -79,7 +79,6 @@ final class LockScreenIslandPanelController {
     private var companionHost: NSView?
     nonisolated(unsafe) private var screenObserver: NSObjectProtocol?
     private var currentMetrics: LockScreenIslandMetrics
-    private var isUsingExpandedFrame: Bool = false
     private(set) var isPrewarmed: Bool = false
 
     var onScreenMetricsChanged: ((LockScreenIslandMetrics) -> Void)?
@@ -100,13 +99,9 @@ final class LockScreenIslandPanelController {
         companionPanel?.hasShadow ?? false
     }
 
-    /// Exposes root backing layers for presentation-layer / shadow-opacity verification audits.
+    /// Exposes root backing layer for presentation-layer / shadow-opacity verification audits.
     var primaryBackingLayer: CALayer? {
         primaryHost?.layer
-    }
-
-    var companionBackingLayer: CALayer? {
-        companionHost?.layer
     }
 
     init(
@@ -140,7 +135,7 @@ final class LockScreenIslandPanelController {
             currentMetrics = validated
         }
 
-        let targetFrame = activeWindowFrame(for: currentMetrics)
+        let targetFrame = currentMetrics.panelWindowFrame
         CATransaction.begin()
         CATransaction.setDisableActions(true)
 
@@ -188,7 +183,6 @@ final class LockScreenIslandPanelController {
     @discardableResult
     func show<Backdrop: View, Foreground: View>(
         metrics: LockScreenIslandMetrics? = nil,
-        useExpandedFrame: Bool = false,
         @ViewBuilder backdrop: () -> Backdrop,
         @ViewBuilder foreground: () -> Foreground
     ) -> LockScreenPanelDiagnostics? {
@@ -200,8 +194,7 @@ final class LockScreenIslandPanelController {
             return nil
         }
 
-        isUsingExpandedFrame = useExpandedFrame
-        let targetFrame = activeWindowFrame(for: currentMetrics)
+        let targetFrame = currentMetrics.panelWindowFrame
         let wasVisible = isVisible
 
         CATransaction.begin()
@@ -274,23 +267,6 @@ final class LockScreenIslandPanelController {
         return diagnostics()
     }
 
-    /// Switches between standard lock-screen panel frame (`<= 96 pt`) and expanded modal frame (`345x175+`)
-    /// without losing top-center notch anchor alignment.
-    func setExpandedFrameEnabled(_ enabled: Bool) {
-        guard isUsingExpandedFrame != enabled else { return }
-        isUsingExpandedFrame = enabled
-        let targetFrame = activeWindowFrame(for: currentMetrics)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        applyExactFrame(targetFrame)
-        if let primary = primaryPanel, let companion = companionPanel, isVisible {
-            forceLayoutAndFlush(primary: primary, companion: companion)
-            primary.invalidateShadow()
-        }
-        CATransaction.commit()
-        CATransaction.flush()
-    }
-
     /// Requests WindowServer to refresh the standard window shadow after dynamic pill-silhouette geometry updates.
     func invalidatePrimaryShadow() {
         guard let primary = primaryPanel, primary.isVisible else { return }
@@ -300,7 +276,7 @@ final class LockScreenIslandPanelController {
     /// Updates frames when screen parameters change (e.g., plugging/unplugging an external display).
     func updateMetrics(_ metrics: LockScreenIslandMetrics) {
         currentMetrics = metrics
-        let targetFrame = activeWindowFrame(for: metrics)
+        let targetFrame = metrics.panelWindowFrame
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         applyExactFrame(targetFrame)
@@ -332,7 +308,6 @@ final class LockScreenIslandPanelController {
             CATransaction.commit()
             CATransaction.flush()
         }
-        isUsingExpandedFrame = false
     }
 
     /// Releases windows and tears down the underlying CGS space cleanly.
@@ -375,10 +350,6 @@ final class LockScreenIslandPanelController {
     }
 
     // MARK: - Private Construction
-
-    private func activeWindowFrame(for metrics: LockScreenIslandMetrics) -> CGRect {
-        isUsingExpandedFrame ? metrics.expandedPanelWindowFrame : metrics.panelWindowFrame
-    }
 
     private func buildPanels<Backdrop: View, Foreground: View>(
         frame: CGRect,

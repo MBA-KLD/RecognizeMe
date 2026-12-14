@@ -25,7 +25,6 @@ nonisolated struct LAUIShakeParameters: Equatable, Sendable {
     static let springInitialVelocity: CGFloat = 0.0
     static let springSpeed: Float = 1.4
     static let springEpsilon: Double = 0.001
-    static let failureSystemSoundID: UInt32 = 1162
 
     let boundsWidth: CGFloat
     let amplitude: CGFloat
@@ -116,50 +115,6 @@ nonisolated enum LAUIShakeAnimationBuilder {
         return built
     }
 
-    /// Analytical horizontal displacement `dx(t)` (pure horizontal, `dy == 0`) for deterministic
-    /// offscreen rendering & automated trajectory verification.
-    static func evaluateHorizontalOffset(at time: Double, boundsWidth: CGFloat) -> CGFloat {
-        let amplitude = Double(boundsWidth * LAUIShakeParameters.amplitudeFactor)
-        guard time >= 0 else { return 0 }
-
-        // Segment A: cubic-bezier(0.25, 0.1, 0.25, 1.0) over [0, 0.2] with fillMode = forwards
-        let pushProgress: Double
-        if time >= LAUIShakeParameters.pushDuration {
-            pushProgress = 1.0
-        } else {
-            pushProgress = evalCubicBezierY(
-                atX: time / LAUIShakeParameters.pushDuration,
-                x1: 0.25, y1: 0.1, x2: 0.25, y2: 1.0
-            )
-        }
-        let dxPush = amplitude * pushProgress
-
-        // Segment B: CASpringAnimation(m=3, k=2200, c=40, v0=0, speed=1.4) starting at t = 0.075 s
-        let dxSpring: Double
-        if time <= LAUIShakeParameters.springBeginTime {
-            dxSpring = 0.0
-        } else {
-            // CAMediaTiming applies `speed = 1.4` to local time.
-            let localT = (time - LAUIShakeParameters.springBeginTime) * Double(LAUIShakeParameters.springSpeed)
-            let m = Double(LAUIShakeParameters.springMass)
-            let k = Double(LAUIShakeParameters.springStiffness)
-            let c = Double(LAUIShakeParameters.springDamping)
-            let omega0 = sqrt(k / m)
-            let zeta = c / (2.0 * sqrt(k * m))
-            let omegaD = omega0 * sqrt(1.0 - zeta * zeta)
-            let decay = exp(-zeta * omega0 * localT)
-            let stepResponse = 1.0 - decay * (cos(omegaD * localT) + (zeta * omega0 / omegaD) * sin(omegaD * localT))
-            dxSpring = -amplitude * stepResponse
-        }
-
-        // After total group duration (~1.11 s), additive group removes on completion -> 0.
-        let totalDur = LAUIShakeParameters.springBeginTime + analyticalSettlingDuration()
-        if time >= totalDur {
-            return 0.0
-        }
-        return CGFloat(dxPush + dxSpring)
-    }
-
     /// Queries `-[CASpringAnimation durationForEpsilon:]`, falling back to `settlingDuration` / analytical value.
     private static func resolveDurationForEpsilon(on spring: CASpringAnimation, epsilon: Double) -> CFTimeInterval {
         let sel = NSSelectorFromString("durationForEpsilon:")
@@ -185,12 +140,6 @@ nonisolated enum LAUIShakeAnimationBuilder {
         }
     }
 
-    static func beginTimeMode(of animation: CAAnimation) -> String? {
-        let sel = NSSelectorFromString("beginTimeMode")
-        guard animation.responds(to: sel) else { return nil }
-        return animation.value(forKey: "beginTimeMode") as? String
-    }
-
     static func analyticalSettlingDuration() -> CFTimeInterval {
         let m = Double(LAUIShakeParameters.springMass)
         let c = Double(LAUIShakeParameters.springDamping)
@@ -207,20 +156,5 @@ nonisolated enum LAUIShakeAnimationBuilder {
             }
             .max() ?? 0
         return "\(prefix)\(existingMax + 1)"
-    }
-
-    private static func evalCubicBezierY(atX x: Double, x1: Double, y1: Double, x2: Double, y2: Double) -> Double {
-        let targetX = max(0.0, min(1.0, x))
-        var t = targetX
-        for _ in 0..<8 {
-            let u = 1.0 - t
-            let bx = 3.0 * u * u * t * x1 + 3.0 * u * t * t * x2 + t * t * t
-            let dbx = 3.0 * u * u * x1 + 6.0 * u * t * (x2 - x1) + 3.0 * t * t * (1.0 - x2)
-            let err = bx - targetX
-            if abs(err) < 1e-6 || abs(dbx) < 1e-6 { break }
-            t = max(0.0, min(1.0, t - err / dbx))
-        }
-        let u = 1.0 - t
-        return 3.0 * u * u * t * y1 + 3.0 * u * t * t * y2 + t * t * t
     }
 }

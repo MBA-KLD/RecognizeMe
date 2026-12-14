@@ -60,17 +60,20 @@ nonisolated enum DualVerdictCoordinator {
         let opID = matcherDecision.operationID
         let tier = matcherDecision.discreteConfidence
 
+        func reject(_ reason: DualVerdictRejectionReason) -> DualVerdictResult {
+            .rejected(operationID: opID, discreteConfidence: tier, reason: reason)
+        }
+        func disagree(matcher: Bool, adjudicator: Bool, _ detail: String) -> DualVerdictResult {
+            reject(.verdictDisagreement(matcherMatched: matcher, adjudicatorUnlocked: adjudicator, detail: detail))
+        }
+
         // 1. Adjudicator unreachable / notRecorded / inFlight -> strictly fail-closed.
         let outcome: OperationOutcome
         switch adjudicatorLookup {
         case .success(let recorded):
             outcome = recorded
         case .failure(let unavailable):
-            return .rejected(
-                operationID: opID,
-                discreteConfidence: tier,
-                reason: .adjudicatorUnavailable(unavailable)
-            )
+            return reject(.adjudicatorUnavailable(unavailable))
         }
 
         // 2. Compare both independent verdicts — ANY disagreement immediately rejects (fail-closed).
@@ -80,14 +83,10 @@ nonisolated enum DualVerdictCoordinator {
             guard matcherDecision.antiSpoofingVerified,
                   let matchedUser = matcherDecision.matchedUserID,
                   matchedUser == receipt.userID else {
-                return .rejected(
-                    operationID: opID,
-                    discreteConfidence: tier,
-                    reason: .verdictDisagreement(
-                        matcherMatched: true,
-                        adjudicatorUnlocked: true,
-                        detail: "User ID or anti-spoof verification mismatch between matcher and adjudicator."
-                    )
+                return disagree(
+                    matcher: true,
+                    adjudicator: true,
+                    "User ID or anti-spoof verification mismatch between matcher and adjudicator."
                 )
             }
             return .unlocked(
@@ -99,76 +98,28 @@ nonisolated enum DualVerdictCoordinator {
             )
 
         case (true, .unlockBlocked(let reason)):
-            return .rejected(
-                operationID: opID,
-                discreteConfidence: tier,
-                reason: .verdictDisagreement(
-                    matcherMatched: true,
-                    adjudicatorUnlocked: false,
-                    detail: "Matcher matched, adjudicator refused unlock (blocked: \(reason.rawValue))."
-                )
-            )
+            return disagree(matcher: true, adjudicator: false, "Matcher matched, adjudicator refused unlock (blocked: \(reason.rawValue)).")
 
         case (true, .noMatch):
-            return .rejected(
-                operationID: opID,
-                discreteConfidence: tier,
-                reason: .verdictDisagreement(
-                    matcherMatched: true,
-                    adjudicatorUnlocked: false,
-                    detail: "Matcher matched, adjudicator returned noMatch."
-                )
-            )
+            return disagree(matcher: true, adjudicator: false, "Matcher matched, adjudicator returned noMatch.")
 
         case (true, .spoofSuspected):
-            return .rejected(
-                operationID: opID,
-                discreteConfidence: tier,
-                reason: .verdictDisagreement(
-                    matcherMatched: true,
-                    adjudicatorUnlocked: false,
-                    detail: "Matcher matched, adjudicator flagged spoofSuspected."
-                )
-            )
+            return disagree(matcher: true, adjudicator: false, "Matcher matched, adjudicator flagged spoofSuspected.")
 
         case (false, .unlocked):
-            return .rejected(
-                operationID: opID,
-                discreteConfidence: tier,
-                reason: .verdictDisagreement(
-                    matcherMatched: false,
-                    adjudicatorUnlocked: true,
-                    detail: "Adjudicator unlocked, matcher rejected -> fail-closed rejection."
-                )
-            )
+            return disagree(matcher: false, adjudicator: true, "Adjudicator unlocked, matcher rejected -> fail-closed rejection.")
 
         case (false, .spoofSuspected(let change)):
-            return .rejected(
-                operationID: opID,
-                discreteConfidence: tier,
-                reason: .adjudicatorSpoofSuspected(change)
-            )
+            return reject(.adjudicatorSpoofSuspected(change))
 
         case (false, .unlockBlocked(let reason)):
-            return .rejected(
-                operationID: opID,
-                discreteConfidence: tier,
-                reason: .adjudicatorBlocked(reason)
-            )
+            return reject(.adjudicatorBlocked(reason))
 
         case (false, .noMatch(let change)):
             if let reason = matcherDecision.failureReason {
-                return .rejected(
-                    operationID: opID,
-                    discreteConfidence: tier,
-                    reason: .matcherRejected(reason)
-                )
+                return reject(.matcherRejected(reason))
             }
-            return .rejected(
-                operationID: opID,
-                discreteConfidence: tier,
-                reason: .adjudicatorNoMatch(change)
-            )
+            return reject(.adjudicatorNoMatch(change))
         }
     }
 }

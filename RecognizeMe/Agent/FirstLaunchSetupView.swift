@@ -491,6 +491,12 @@ private struct FirstLaunchPermissionsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(L10n.string(controlPermissionTitleKey))
                     .font(.system(size: 13, weight: .medium))
+                if let notice = controlPermissionNoticeText {
+                    Text(notice)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text(L10n.string(controlPermissionSubtitleKey))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
@@ -528,8 +534,15 @@ private struct FirstLaunchPermissionsView: View {
         return "setup.permissions.accessibility.title"
     }
 
+    private var controlPermissionNoticeText: String? {
+        guard #available(macOS 27.3, *), !accessibilityReady else { return nil }
+        return agent.permissions.controlAccess.protectionOverrideNoticeKey.map { L10n.string($0) }
+    }
+
     private var controlPermissionSubtitleKey: String {
-        if #available(macOS 27.3, *) { return "protectionOverride.guidance" }
+        if #available(macOS 27.3, *) {
+            return agent.permissions.controlAccess.protectionOverrideGuidanceKey
+        }
         return "setup.permissions.accessibility.subtitle"
     }
 

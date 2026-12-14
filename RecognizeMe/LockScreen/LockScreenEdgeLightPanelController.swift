@@ -107,10 +107,6 @@ final class LockScreenEdgeLightPanelController {
         panel?.isVisible ?? false
     }
 
-    var backingLayer: LockScreenEdgeLightLayer? {
-        hostView?.edgeLightLayer
-    }
-
     init(
         spaceManager: LockScreenSpaceManager,
         attachToCGSSpace: Bool = true,

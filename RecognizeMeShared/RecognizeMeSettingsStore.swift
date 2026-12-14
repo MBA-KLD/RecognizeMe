@@ -23,7 +23,6 @@ import Foundation
 
 nonisolated enum RecognizeMeSharedPaths {
     static let appBundleIdentifier = "ryo.RecognizeMe"
-    static let prefPaneBundleIdentifier = "ryo.RecognizeMe.prefPane"
     static let settingsAppBundleIdentifier = "ryo.RecognizeMe.settingsApp"
     static let settingsAppProcessName = "RecognizeMe Settings"
     /// Maximum supported enrolled faces for this Mac user (1 Primary Face + 1 Alternate Face).
@@ -428,6 +427,19 @@ nonisolated struct LockScreenControlAccess: Codable, Equatable, Sendable {
         }
     }
 
+    /// Structured permission morphology across macOS < 27.3 Accessibility and macOS 27.3+
+    /// System & App Protection Override (`Bypass` / `Choose Apps + Always|Ask First` / `Not Allowed` / `Undetermined`).
+    enum Morphology: Equatable, Sendable {
+        case legacyAuthorized
+        case legacyDenied
+        case bypassAllApplications
+        case postingDenied
+        case chooseAppsWithLockScreenTarget
+        case chooseAppsWithoutLockScreenTarget
+        case noAccess
+        case undetermined
+    }
+
     let scope: Scope
     let accessibilityTrusted: Bool
     /// Sampled for limited grants. macOS does not expose the per-app Ask First / Always selection.
@@ -440,6 +452,104 @@ nonisolated struct LockScreenControlAccess: Codable, Equatable, Sendable {
         case .allApplications: accessibilityTrusted && postEventAccess == true
         default: false
         }
+    }
+
+    var morphology: Morphology {
+        switch scope {
+        case .legacyAccessibility:
+            return accessibilityTrusted ? .legacyAuthorized : .legacyDenied
+        case .allApplications:
+            guard accessibilityTrusted else { return .undetermined }
+            return postEventAccess == true ? .bypassAllApplications : .postingDenied
+        case .limitedApplications:
+            if postEventAccess == false { return .postingDenied }
+            return lockScreenTargetTrusted == true
+                ? .chooseAppsWithLockScreenTarget
+                : .chooseAppsWithoutLockScreenTarget
+        case .noCurrentAccess:
+            return .noAccess
+        case .undetermined:
+            return .undetermined
+        }
+    }
+
+    /// Single-source-of-truth macOS 27.3+ notice key shared by Settings and First-Launch Setup.
+    /// Returns `nil` strictly when `permitsLockScreenControl` is true (never silent when unverified/limited).
+    var protectionOverrideNoticeKey: String? {
+        switch morphology {
+        case .legacyAuthorized, .bypassAllApplications:
+            return nil
+        case .postingDenied:
+            return "protectionOverride.postingDenied"
+        case .chooseAppsWithLockScreenTarget, .chooseAppsWithoutLockScreenTarget:
+            return "protectionOverride.limited"
+        case .noAccess, .legacyDenied:
+            return "protectionOverride.noAccess"
+        case .undetermined:
+            return "protectionOverride.unverified"
+        }
+    }
+
+    /// Morphology-specific macOS 27.3+ remediation guidance shared by Settings and First-Launch Setup.
+    var protectionOverrideGuidanceKey: String {
+        switch morphology {
+        case .chooseAppsWithLockScreenTarget:
+            return "protectionOverride.limitedAskFirstUnverifiable"
+        default:
+            return "protectionOverride.guidance"
+        }
+    }
+}
+
+/// Structured readiness state decoded from `RecognizeMeAgentStatusSnapshot.readinessState` wire strings
+/// so UI/host layers never rely on ad-hoc string-prefix parsing.
+nonisolated enum AgentReadinessSnapshotState: Equatable, Hashable, Sendable {
+    enum LockoutReason: Equatable, Hashable, Sendable {
+        case consecutiveFailures
+        case spoofSuspected
+        case system
+        case reauthTimeout
+        case passcode
+        case unknown(String)
+
+        init(wireValue: String) {
+            switch wireValue {
+            case "consecutiveFailures": self = .consecutiveFailures
+            case "spoofSuspected": self = .spoofSuspected
+            case "system": self = .system
+            case "reauthTimeout": self = .reauthTimeout
+            case "passcode": self = .passcode
+            default: self = .unknown(wireValue)
+            }
+        }
+    }
+
+    case ready
+    case noEnrolledTemplate
+    case vaultUnavailable
+    case noEscrowedSecret
+    case disabled
+    case lockedOut(LockoutReason)
+    case unknown(String)
+
+    init(wireValue: String) {
+        if wireValue.hasPrefix("lockedOut:") {
+            self = .lockedOut(LockoutReason(wireValue: String(wireValue.dropFirst("lockedOut:".count))))
+            return
+        }
+        switch wireValue {
+        case "ready": self = .ready
+        case "noEnrolledTemplate": self = .noEnrolledTemplate
+        case "vaultUnavailable": self = .vaultUnavailable
+        case "noEscrowedSecret": self = .noEscrowedSecret
+        case "disabled": self = .disabled
+        default: self = .unknown(wireValue)
+        }
+    }
+
+    var isLockedOut: Bool {
+        if case .lockedOut = self { return true }
+        return false
     }
 }
 
@@ -467,6 +577,8 @@ nonisolated struct RecognizeMeAgentStatusSnapshot: Codable, Equatable, Sendable 
     /// Optional for snapshots from agents predating startup recovery diagnostics.
     var startupPolicyState: String?
     var vaultLoadError: String?
+    /// Non-nil when the resident agent failed to read the escrowed secret from Keychain (e.g. post-update ACL mismatch).
+    var escrowReadError: String? = nil
 
     var hasDynamicObservations: Bool = false
     var confirmedDynamicCount: Int = 0
@@ -481,6 +593,10 @@ nonisolated struct RecognizeMeAgentStatusSnapshot: Codable, Equatable, Sendable 
 
     var totalDynamicCount: Int {
         confirmedDynamicCount + inferredDynamicCount
+    }
+
+    var parsedReadinessState: AgentReadinessSnapshotState {
+        AgentReadinessSnapshotState(wireValue: readinessState)
     }
 
     init(
@@ -503,6 +619,7 @@ nonisolated struct RecognizeMeAgentStatusSnapshot: Codable, Equatable, Sendable 
         readinessState: String = "noEnrolledTemplate",
         startupPolicyState: String? = nil,
         vaultLoadError: String? = nil,
+        escrowReadError: String? = nil,
         hasDynamicObservations: Bool = false,
         confirmedDynamicCount: Int = 0,
         inferredDynamicCount: Int = 0,
@@ -532,6 +649,7 @@ nonisolated struct RecognizeMeAgentStatusSnapshot: Codable, Equatable, Sendable 
         self.readinessState = readinessState
         self.startupPolicyState = startupPolicyState
         self.vaultLoadError = vaultLoadError
+        self.escrowReadError = escrowReadError
         self.hasDynamicObservations = hasDynamicObservations
         self.confirmedDynamicCount = max(0, confirmedDynamicCount)
         self.inferredDynamicCount = max(0, inferredDynamicCount)
@@ -548,7 +666,7 @@ nonisolated struct RecognizeMeAgentStatusSnapshot: Codable, Equatable, Sendable 
         case cameraState, cameraAuthorized, accessibilityTrusted, loginItemState, approvedExternalCamera
         case protectionOverride
         case enrolledUserCount, enrolledFaces, hasEscrowedSecret, readinessState
-        case startupPolicyState, vaultLoadError
+        case startupPolicyState, vaultLoadError, escrowReadError
         case hasDynamicObservations, confirmedDynamicCount, inferredDynamicCount, maxDynamicObservations
         case totalUnlocked, totalNoMatch, lastUnlockTotalDurationMs, activeSpaceID, spaceAbsoluteLevel
     }
@@ -578,6 +696,7 @@ nonisolated struct RecognizeMeAgentStatusSnapshot: Codable, Equatable, Sendable 
         readinessState = try c.decodeIfPresent(String.self, forKey: .readinessState) ?? "noEnrolledTemplate"
         startupPolicyState = try c.decodeIfPresent(String.self, forKey: .startupPolicyState)
         vaultLoadError = try c.decodeIfPresent(String.self, forKey: .vaultLoadError)
+        escrowReadError = try c.decodeIfPresent(String.self, forKey: .escrowReadError)
         hasDynamicObservations = try c.decodeIfPresent(Bool.self, forKey: .hasDynamicObservations) ?? false
         confirmedDynamicCount = max(0, try c.decodeIfPresent(Int.self, forKey: .confirmedDynamicCount) ?? 0)
         inferredDynamicCount = max(0, try c.decodeIfPresent(Int.self, forKey: .inferredDynamicCount) ?? 0)
@@ -735,21 +854,37 @@ private nonisolated struct RecognizeMeSettingsDecodeEnvelope: Decodable {
     }
 }
 
-private nonisolated struct RecognizeMePrereleaseFlagEnvelope: Decodable {
+private nonisolated struct RecognizeMeOnDiskMetadataEnvelope: Decodable {
     let receivePrereleaseUpdates: Bool
+    let lastSeenAppVersion: String?
 
     private enum CodingKeys: String, CodingKey {
         case receivePrereleaseUpdates
+        case lastSeenAppVersion
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.receivePrereleaseUpdates = (try? container.decodeIfPresent(Bool.self, forKey: .receivePrereleaseUpdates)) ?? false
+        self.lastSeenAppVersion = try? container.decodeIfPresent(String.self, forKey: .lastSeenAppVersion)
     }
 }
 
 nonisolated enum RecognizeMeSettingsStore {
     private static let maxSettingsFileBytes: Int = 256 * 1024
+
+    private static func loadOnDiskMetadata(
+        from fileURL: URL
+    ) -> RecognizeMeOnDiskMetadataEnvelope? {
+        guard let data = RecognizeMeSecureFileIO.readBoundedRegularFile(
+            at: fileURL,
+            maxBytes: maxSettingsFileBytes,
+            requireCurrentUserOwner: true
+        ), !data.isEmpty else {
+            return nil
+        }
+        return try? JSONDecoder().decode(RecognizeMeOnDiskMetadataEnvelope.self, from: data)
+    }
 
     /// Reads ONLY the hidden `receivePrereleaseUpdates` boolean key freshly from disk (`settings.json`),
     /// refusing symlinks, foreign-owned files, and oversized files. Missing, corrupted, or non-boolean
@@ -757,15 +892,7 @@ nonisolated enum RecognizeMeSettingsStore {
     static func loadReceivePrereleaseUpdates(
         from fileURL: URL = RecognizeMeSharedPaths.settingsFileURL
     ) -> Bool {
-        guard let data = RecognizeMeSecureFileIO.readBoundedRegularFile(
-            at: fileURL,
-            maxBytes: maxSettingsFileBytes,
-            requireCurrentUserOwner: true
-        ), !data.isEmpty,
-              let envelope = try? JSONDecoder().decode(RecognizeMePrereleaseFlagEnvelope.self, from: data) else {
-            return false
-        }
-        return envelope.receivePrereleaseUpdates
+        loadOnDiskMetadata(from: fileURL)?.receivePrereleaseUpdates ?? false
     }
 
     static func loadSettings(
@@ -794,13 +921,20 @@ nonisolated enum RecognizeMeSettingsStore {
         to fileURL: URL = RecognizeMeSharedPaths.settingsFileURL,
         notify: Bool = true,
         notificationObject: String = RecognizeMeSharedPaths.appBundleIdentifier,
-        preserveOnDiskPrereleaseFlag: Bool = false
+        preserveOnDiskPrereleaseFlag: Bool = false,
+        preserveOnDiskLastSeenVersion: Bool = false
     ) -> Bool {
         var clean = settings
-        if preserveOnDiskPrereleaseFlag {
-            // Single atomic `O_NOFOLLOW` read ensures UI toggles and startup finalization never
-            // clobber manual edits to the hidden `receivePrereleaseUpdates` key (zero TOCTOU pre-check).
-            clean.receivePrereleaseUpdates = loadReceivePrereleaseUpdates(from: fileURL)
+        if preserveOnDiskPrereleaseFlag || preserveOnDiskLastSeenVersion {
+            // Single atomic `O_NOFOLLOW` read ensures UI toggles never clobber manual edits to
+            // `receivePrereleaseUpdates` or a newer `lastSeenAppVersion` written by `RecognizeMe.app`.
+            let diskMeta = loadOnDiskMetadata(from: fileURL)
+            if preserveOnDiskPrereleaseFlag {
+                clean.receivePrereleaseUpdates = diskMeta?.receivePrereleaseUpdates ?? false
+            }
+            if preserveOnDiskLastSeenVersion, let diskVersion = diskMeta?.lastSeenAppVersion {
+                clean.lastSeenAppVersion = diskVersion
+            }
         }
         clean.sanitize()
         clean.updatedAtISO8601 = RecognizeMeDateFormatting.iso8601String()
@@ -819,11 +953,30 @@ nonisolated enum RecognizeMeSettingsStore {
     static func loadStatusSnapshot(
         from fileURL: URL = RecognizeMeSharedPaths.statusFileURL
     ) -> RecognizeMeAgentStatusSnapshot? {
-        guard let data = try? Data(contentsOf: fileURL),
+        guard let data = RecognizeMeSecureFileIO.readBoundedRegularFile(
+            at: fileURL,
+            maxBytes: maxSettingsFileBytes,
+            requireCurrentUserOwner: true
+        ), !data.isEmpty,
               let decoded = try? JSONDecoder().decode(RecognizeMeAgentStatusSnapshot.self, from: data) else {
             return nil
         }
         return decoded
+    }
+
+    /// Returns `true` when `fileURL` already records a DIFFERENT live resident PID (`kill(pid, 0) == 0`),
+    /// preventing an exiting pre-update/duplicate instance from clobbering a newer live agent's status snapshot.
+    static func isStatusSnapshotOwnedByDifferentLivePID(
+        at fileURL: URL = RecognizeMeSharedPaths.statusFileURL,
+        currentPID: Int32 = getpid()
+    ) -> Bool {
+        guard let existing = loadStatusSnapshot(from: fileURL),
+              existing.isAgentRunning,
+              existing.agentPID > 0,
+              existing.agentPID != currentPID else {
+            return false
+        }
+        return kill(existing.agentPID, 0) == 0 || errno == EPERM
     }
 
     @discardableResult

@@ -349,8 +349,18 @@ final class SettingsViewModel {
             ?? EnrolledFaceSlotSnapshot.defaultMaxDynamicObservations
     }
 
+    /// Explicit activation / recovery notice shown in Settings whenever Face Unlock is enabled
+    /// but cannot succeed on the next lock screen (zero silent-unavailable post-update states).
+    enum ActivationNotice: Equatable, Sendable {
+        case agentStopped
+        case vaultUnavailable
+        case lockedOut(AgentReadinessSnapshotState.LockoutReason)
+        case escrowReadFailed
+        case calibrationUnavailable
+    }
+
     var hasEscrowedSecret: Bool {
-        status?.hasEscrowedSecret ?? false
+        isAgentProcessAlive && status?.hasEscrowedSecret == true
     }
 
     var cameraAuthorized: Bool {
@@ -358,20 +368,20 @@ final class SettingsViewModel {
     }
 
     var accessibilityTrusted: Bool {
-        isAgentProcessAlive && status?.accessibilityTrusted == true
+        isAgentProcessAlive
+            && status?.accessibilityTrusted == true
+            && (status?.protectionOverride?.permitsLockScreenControl ?? true)
     }
 
     var controlPermissionNotice: String? {
-        switch residentControlAccess?.scope {
-        case .allApplications:
-            return residentControlAccess?.permitsLockScreenControl == true ? nil : L10n.string("protectionOverride.postingDenied")
-        case .limitedApplications:
-            return L10n.string("protectionOverride.limited")
-        case .noCurrentAccess:
-            return L10n.string("protectionOverride.noAccess")
-        default:
+        guard let access = residentControlAccess else {
             return L10n.string("protectionOverride.unverified")
         }
+        return access.protectionOverrideNoticeKey.map { L10n.string($0) }
+    }
+
+    var controlPermissionGuidance: String {
+        L10n.string(residentControlAccess?.protectionOverrideGuidanceKey ?? "protectionOverride.guidance")
     }
 
     private func updateControlAccess(from snapshot: RecognizeMeAgentStatusSnapshot?) {
@@ -388,37 +398,90 @@ final class SettingsViewModel {
     }
 
     var isLockedOut: Bool {
-        (status?.readinessState ?? "").hasPrefix("lockedOut:")
+        isAgentProcessAlive && status?.parsedReadinessState.isLockedOut == true
     }
 
     var isVaultUnavailable: Bool {
-        status?.vaultLoadError != nil || status?.readinessState == "vaultUnavailable"
+        (isAgentProcessAlive && (status?.vaultLoadError != nil || status?.parsedReadinessState == .vaultUnavailable))
             || (!isAgentProcessAlive && offlineVault.isUnavailable)
     }
 
     var canOfferEnrollment: Bool {
-        !isVaultUnavailable && status?.readinessState != "lockedOut:system"
+        !isVaultUnavailable && (!isAgentProcessAlive || status?.parsedReadinessState != .lockedOut(.system))
+    }
+
+    var activationNotice: ActivationNotice? {
+        guard settings.agentEnabled else { return nil }
+        guard isAgentProcessAlive else { return .agentStopped }
+        if isVaultUnavailable { return .vaultUnavailable }
+        if case .lockedOut(let reason) = status?.parsedReadinessState {
+            return .lockedOut(reason)
+        }
+        if status?.escrowReadError != nil {
+            return .escrowReadFailed
+        }
+        if status?.parsedReadinessState == .disabled {
+            return .calibrationUnavailable
+        }
+        return nil
+    }
+
+    var activationNoticeMessage: String? {
+        guard let notice = activationNotice else { return nil }
+        switch notice {
+        case .agentStopped:
+            return L10n.string("pane.activation.agentStopped")
+        case .vaultUnavailable:
+            return L10n.string("pane.face.vaultUnavailable")
+        case .lockedOut(.system):
+            return lockoutReasonText
+        case .lockedOut:
+            return L10n.string("pane.activation.reauthRequired")
+        case .escrowReadFailed:
+            return L10n.string("pane.activation.escrowReadFailed")
+        case .calibrationUnavailable:
+            return L10n.string("pane.activation.calibrationUnavailable")
+        }
+    }
+
+    func startResidentAgent() {
+        statusBannerMessage = nil
+        RecognizeMeSettingsStore.launchMainApp(
+            arguments: ["--background"],
+            lastReportedPath: status?.appBundlePath
+        ) { [weak self] ok in
+            Task { @MainActor [weak self] in
+                guard let self, self.isActive else { return }
+                if !ok {
+                    self.statusBannerMessage = L10n.string("pane.banner.appNotFound")
+                }
+                let task = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(500))
+                    guard !Task.isCancelled, let self, self.isActive else { return }
+                    self.refreshNow()
+                }
+                self.trackFollowUpTask(task)
+            }
+        }
     }
 
     var lockoutReasonText: String {
-        let raw = status?.readinessState ?? ""
-        guard raw.hasPrefix("lockedOut:") else { return "" }
-        let code = String(raw.dropFirst("lockedOut:".count))
-        switch code {
-        case "consecutiveFailures":
+        guard case .lockedOut(let reason) = status?.parsedReadinessState else { return "" }
+        switch reason {
+        case .consecutiveFailures:
             return L10n.string("pane.security.lockoutReason.consecutiveFailures")
-        case "spoofSuspected":
+        case .spoofSuspected:
             return L10n.string("pane.security.lockoutReason.spoofSuspected")
-        case "system":
+        case .system:
             return status?.startupPolicyState == "ready"
                 ? L10n.string("pane.security.keychainUnavailable")
                 : L10n.string("pane.security.lockoutReason.system")
-        case "reauthTimeout":
+        case .reauthTimeout:
             return L10n.string("pane.security.lockoutReason.reauthTimeout")
-        case "passcode":
+        case .passcode:
             return L10n.string("pane.security.lockoutReason.passcode")
-        default:
-            return code
+        case .unknown(let raw):
+            return raw
         }
     }
 
@@ -665,7 +728,8 @@ final class SettingsViewModel {
                 to: settingsURL,
                 notify: true,
                 notificationObject: notifObject,
-                preserveOnDiskPrereleaseFlag: true
+                preserveOnDiskPrereleaseFlag: true,
+                preserveOnDiskLastSeenVersion: true
             )
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -686,8 +750,10 @@ final class SettingsViewModel {
     }
 
     func setAgentEnabled(_ enabled: Bool) {
-        settings.agentEnabled = enabled
-        persistSettings(settings)
+        if settings.agentEnabled != enabled {
+            settings.agentEnabled = enabled
+            persistSettings(settings)
+        }
         statusBannerMessage = nil
 
         if enabled && !RecognizeMeSettingsStore.isMainAppRunning() {

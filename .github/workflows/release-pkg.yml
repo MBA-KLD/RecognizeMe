@@ -259,16 +259,7 @@ jobs:
           if [[ "$LIVE_APPCAST_URL" == https://github.com/* ]]; then
             PREV_XML="$RUNNER_TEMP/live-appcast.xml"
             curl --proto '=https' --tlsv1.2 --retry 2 --max-time 20 -fsSL "$LIVE_APPCAST_URL" -o "$PREV_XML"
-            MAX_PREV_BUILD="$(python3 - "$PREV_XML" <<'PYXML'
-          import sys, xml.etree.ElementTree as ET
-          key = "{http://www.andymatuschak.org/xml-namespaces/sparkle}version"
-          builds = []
-          for item in ET.parse(sys.argv[1]).findall("./channel/item"):
-              enc = item.find("enclosure")
-              builds.append(int(item.findtext(key) or (enc.get(key, "") if enc is not None else "")))
-          print(max(builds))
-          PYXML
-            )"
+            MAX_PREV_BUILD="$(PYTHONPATH=Packaging python3 -B Packaging/sparkle_history.py max-build "$PREV_XML")"
             rm -f "$PREV_XML"
           fi
 
@@ -453,41 +444,7 @@ jobs:
       - name: Run unlock gate verification (T1-T19)
         run: |
           set -euo pipefail
-
-          # Ensure an unlocked user keychain exists for T13 Keychain CRUD verification on headless CI runners.
-          VERIFY_KC=""
-          ORIG_KCS=()
-          ORIG_DEF_KC=""
-          cleanup_verify_kc() {
-            if [ -n "$VERIFY_KC" ]; then
-              if [ "${#ORIG_KCS[@]}" -gt 0 ]; then
-                security list-keychains -d user -s "${ORIG_KCS[@]}" >/dev/null 2>&1 || true
-              fi
-              if [ -n "$ORIG_DEF_KC" ] && [ -f "$ORIG_DEF_KC" ]; then
-                security default-keychain -d user -s "$ORIG_DEF_KC" >/dev/null 2>&1 || true
-              fi
-              security delete-keychain "$VERIFY_KC" >/dev/null 2>&1 || true
-            fi
-          }
-          trap cleanup_verify_kc EXIT
-
-          VERIFY_KC="$RUNNER_TEMP/recognizeme-verify.keychain-db"
-          VERIFY_KC_PW="$(openssl rand -hex 24)"
-          echo "::add-mask::$VERIFY_KC_PW"
-          while IFS= read -r kc; do
-            kc="${kc#\"}"
-            kc="${kc%\"}"
-            [ -n "$kc" ] && [ "$kc" != "$VERIFY_KC" ] && ORIG_KCS+=("$kc")
-          done < <(security list-keychains -d user | sed 's/^[[:space:]]*//')
-          ORIG_DEF_KC="$(security default-keychain -d user 2>/dev/null | sed 's/^[[:space:]]*//; s/^"//; s/"$//' || true)"
-          security delete-keychain "$VERIFY_KC" >/dev/null 2>&1 || true
-          security create-keychain -p "$VERIFY_KC_PW" "$VERIFY_KC"
-          security set-keychain-settings -lut 3600 "$VERIFY_KC"
-          security unlock-keychain -p "$VERIFY_KC_PW" "$VERIFY_KC"
-          security list-keychains -d user -s "$VERIFY_KC" ${ORIG_KCS[@]+"${ORIG_KCS[@]}"}
-          security default-keychain -s "$VERIFY_KC"
-
-          bash Tools/UnlockGateVerification/run_verify_unlock_gate.sh
+          bash Tools/ci_with_verify_keychain.sh bash Tools/UnlockGateVerification/run_verify_unlock_gate.sh
 
       - name: Run template evolution verification (T0-T10)
         run: |
@@ -528,7 +485,8 @@ jobs:
           REF_STABLE_APP_ICNS_SHA256="$(awk -F= '/^REF_STABLE_APP_ICNS_SHA256=/ {print $2}' "$ICON_HASH_FILE")"
           REF_BETA_APP_ICNS_SHA256="$(awk -F= '/^REF_BETA_APP_ICNS_SHA256=/ {print $2}' "$ICON_HASH_FILE")"
           REF_STABLE_PREFPANE_ICNS_SHA256="$(awk -F= '/^REF_STABLE_PREFPANE_ICNS_SHA256=/ {print $2}' "$ICON_HASH_FILE")"
-          if [ -z "$REF_STABLE_APP_ICNS_SHA256" ] || [ -z "$REF_BETA_APP_ICNS_SHA256" ] || [ -z "$REF_STABLE_PREFPANE_ICNS_SHA256" ]; then
+          REF_BETA_PREFPANE_ICNS_SHA256="$(awk -F= '/^REF_BETA_PREFPANE_ICNS_SHA256=/ {print $2}' "$ICON_HASH_FILE")"
+          if [ -z "$REF_STABLE_APP_ICNS_SHA256" ] || [ -z "$REF_BETA_APP_ICNS_SHA256" ] || [ -z "$REF_STABLE_PREFPANE_ICNS_SHA256" ] || { [ "$CHANNEL" = "beta" ] && [ -z "$REF_BETA_PREFPANE_ICNS_SHA256" ]; }; then
             echo "::error::Failed to record reference icon hashes during build stage."
             exit 1
           fi
@@ -536,6 +494,7 @@ jobs:
             echo "ref_stable_app_icns_sha256=$REF_STABLE_APP_ICNS_SHA256"
             echo "ref_beta_app_icns_sha256=$REF_BETA_APP_ICNS_SHA256"
             echo "ref_stable_prefpane_icns_sha256=$REF_STABLE_PREFPANE_ICNS_SHA256"
+            echo "ref_beta_prefpane_icns_sha256=$REF_BETA_PREFPANE_ICNS_SHA256"
           } >> "$GITHUB_OUTPUT"
 
       - name: Run Sparkle 2 & prerelease channel verification
@@ -614,6 +573,7 @@ jobs:
       ref_stable_app_icns_sha256: ${{ needs.build.outputs.ref_stable_app_icns_sha256 }}
       ref_beta_app_icns_sha256: ${{ needs.build.outputs.ref_beta_app_icns_sha256 }}
       ref_stable_prefpane_icns_sha256: ${{ needs.build.outputs.ref_stable_prefpane_icns_sha256 }}
+      ref_beta_prefpane_icns_sha256: ${{ needs.build.outputs.ref_beta_prefpane_icns_sha256 }}
       app_identity: ${{ steps.import_certs.outputs.app_identity }}
       installer_identity: ${{ steps.import_certs.outputs.installer_identity }}
 
@@ -992,16 +952,23 @@ jobs:
           REF_STABLE_APP_ICNS_SHA256: ${{ needs.sign.outputs.ref_stable_app_icns_sha256 }}
           REF_BETA_APP_ICNS_SHA256: ${{ needs.sign.outputs.ref_beta_app_icns_sha256 }}
           REF_STABLE_PREFPANE_ICNS_SHA256: ${{ needs.sign.outputs.ref_stable_prefpane_icns_sha256 }}
+          REF_BETA_PREFPANE_ICNS_SHA256: ${{ needs.sign.outputs.ref_beta_prefpane_icns_sha256 }}
         run: |
           set -euo pipefail
+          VERIFY_ICON_ARGS=(
+            --ref-stable-app-icns-sha256 "$REF_STABLE_APP_ICNS_SHA256"
+            --ref-beta-app-icns-sha256 "$REF_BETA_APP_ICNS_SHA256"
+            --ref-stable-prefpane-icns-sha256 "$REF_STABLE_PREFPANE_ICNS_SHA256"
+          )
+          if [ -n "$REF_BETA_PREFPANE_ICNS_SHA256" ]; then
+            VERIFY_ICON_ARGS+=(--ref-beta-prefpane-icns-sha256 "$REF_BETA_PREFPANE_ICNS_SHA256")
+          fi
           bash Packaging/build_pkg.sh \
             --stage verify \
             --channel "$CHANNEL" \
             --version "$MARKETING_VERSION" \
             --build "$BUILD_NUMBER" \
-            --ref-stable-app-icns-sha256 "$REF_STABLE_APP_ICNS_SHA256" \
-            --ref-beta-app-icns-sha256 "$REF_BETA_APP_ICNS_SHA256" \
-            --ref-stable-prefpane-icns-sha256 "$REF_STABLE_PREFPANE_ICNS_SHA256" \
+            "${VERIFY_ICON_ARGS[@]}" \
             --pkg "$OUT_DIR/$PKG_NAME"
 
       - name: Generate SHA-256 checksum
@@ -1191,6 +1158,7 @@ jobs:
           DOWNLOAD_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${PKG_NAME}"
           RELEASE_NOTES_URL="https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
 
+          APPCAST_META_JSON="$SIGNING_TMP/appcast-metadata.json"
           APPCAST_ARGS=(
             --pkg "$OUT_DIR/$PKG_NAME"
             --download-url "$DOWNLOAD_URL"
@@ -1203,34 +1171,18 @@ jobs:
             --ed-key-file "$ED_KEY_FILE"
             --expected-public-key "$EXPECTED_PUB_KEY"
             --output "$OUT_DIR/appcast.xml"
+            --metadata-json "$APPCAST_META_JSON"
           )
           if [ -s "$PREV_APPCAST" ]; then
             APPCAST_ARGS+=(--previous-appcast "$PREV_APPCAST")
           fi
 
-          APPCAST_LOG="$SIGNING_TMP/appcast-gen.log"
-          bash Packaging/generate_sparkle_appcast.sh "${APPCAST_ARGS[@]}" | tee "$APPCAST_LOG"
+          bash Packaging/generate_sparkle_appcast.sh "${APPCAST_ARGS[@]}"
 
-          # Read the generator's machine-readable results from its stdout log.
-          # NOTE: never split on '=' (e.g. awk -F=): base64 Ed25519 signatures end in
-          # '==' padding, and truncating it makes the verifier reject a valid feed.
-          read_appcast_field() {
-            awk -v key="$1" '{
-              i = index($0, key "=")
-              if (i > 0) { print substr($0, i + length(key) + 1); exit }
-            }' "$2" | tr -d '[:space:]'
-          }
-          ED_SIG="$(read_appcast_field SPARKLE_ED_SIGNATURE "$APPCAST_LOG")"
-          PKG_LEN="$(read_appcast_field PKG_LENGTH "$APPCAST_LOG")"
-
-          if [ -z "$PKG_LEN" ] || ! [[ "$PKG_LEN" =~ ^[0-9]+$ ]]; then
-            echo "::error::Could not read a numeric PKG_LENGTH from $APPCAST_LOG."
-            exit 1
-          fi
-          if ! [[ "$ED_SIG" =~ ^[A-Za-z0-9+/]{86}==$ ]]; then
-            echo "::error::Could not read a complete base64 Ed25519 signature from $APPCAST_LOG (expected 88 characters ending in '==')."
-            exit 1
-          fi
+          # Read structured, validated metadata directly from JSON (never scrape human stdout with `awk -F=`,
+          # which strips trailing '==' padding from 64-byte base64 Ed25519 signatures).
+          ED_SIG="$(PYTHONPATH=Packaging python3 -B Packaging/sparkle_history.py read-metadata "$APPCAST_META_JSON" ed_signature)"
+          PKG_LEN="$(PYTHONPATH=Packaging python3 -B Packaging/sparkle_history.py read-metadata "$APPCAST_META_JSON" pkg_length)"
 
           # 3. Strict pre-publish appcast verification gate (stops release BEFORE touching GitHub!).
           VERIFY_ARGS=(

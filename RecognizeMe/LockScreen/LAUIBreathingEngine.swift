@@ -460,10 +460,6 @@ nonisolated enum LAUICoplanarConstants {
 
 /// Dual-ring glyph animator managing 2 `LAUIRingContext` instances shared across 4 quadrants.
 nonisolated final class LAUIDualRingAnimator {
-    /// Per-quadrant base angles in radians.
-    static let quadrantAngleA: [Double] = [0.0, -.pi * 0.5, -.pi, .pi * 0.5]
-    static let quadrantAngleB: [Double] = [.pi * 0.5, 0.0, -.pi * 0.5, .pi]
-
     /// Base state colors (sRGB RGBA).
     static let idleColor = SIMD4<Float>(0.04, 0.52, 1.00, 1.0)
     static let defaultColor = SIMD4<Float>(0.02, 0.62, 1.00, 1.0)
@@ -610,15 +606,6 @@ nonisolated struct LAUIBreathingSample: Equatable, Sendable {
             LAUIBreathingEngine.srgbToLinear(srgbColor.z),
             srgbColor.w
         )
-    }
-
-    /// Projected 3D tilt angles derived lazily from `quaternion`.
-    var tiltXRadians: Double {
-        Double(-quaternion.act(SIMD3<Float>(0, 0, 1)).y)
-    }
-
-    var tiltYRadians: Double {
-        Double(quaternion.act(SIMD3<Float>(0, 0, 1)).x)
     }
 
     /// Display sRGB `CGColor` suitable for `CALayer` stroke/fill.

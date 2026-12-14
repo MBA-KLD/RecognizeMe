@@ -46,15 +46,7 @@ nonisolated enum EnrollmentFailureReason: Error, Equatable, Sendable {
         self == .verificationTimeout
     }
 
-    var diagnosticName: String {
-        switch self {
-        case .cameraPermissionDenied: return "cameraPermissionDenied"
-        case .cameraUnavailable: return "cameraUnavailable"
-        case .noCameraDetected: return "noCameraDetected"
-        case .sessionInterrupted: return "sessionInterrupted"
-        case .verificationTimeout: return "verificationTimeout"
-        }
-    }
+    var diagnosticName: String { String(describing: self) }
 }
 
 // MARK: - Capture Phase & Ring Geometry
@@ -337,21 +329,7 @@ nonisolated enum CaptureFeedback: Int, CaseIterable, Equatable, Hashable, Sendab
     case faceTooClose = 9
     case faceTooFar = 10
 
-    var diagnosticName: String {
-        switch self {
-        case .lowCaptureQuality: return "lowCaptureQuality"
-        case .eyesClosed: return "eyesClosed"
-        case .extremePose: return "extremePose"
-        case .sceneTooDark: return "sceneTooDark"
-        case .sceneTooBright: return "sceneTooBright"
-        case .noFaceDetected: return "noFaceDetected"
-        case .multipleFacesDetected: return "multipleFacesDetected"
-        case .faceOccluded: return "faceOccluded"
-        case .faceOffCenter: return "faceOffCenter"
-        case .faceTooClose: return "faceTooClose"
-        case .faceTooFar: return "faceTooFar"
-        }
-    }
+    var diagnosticName: String { String(describing: self) }
 }
 
 /// Resolved guidance text rendered below the live preview (`feedback` takes priority over `instruction`).
@@ -370,18 +348,6 @@ struct GuidanceDisplayContent: Equatable, Hashable, Sendable {
 nonisolated enum CaptureConstants {
     /// Default cardinal capture timeout (`60.0 s`).
     static let defaultCardinalTimeoutSeconds: TimeInterval = 60.0
-
-    /// Runtime cardinal timeout, optionally overridable via `RECOGNIZEME_TIMEOUT_SECONDS` in Debug builds.
-    static var activeCardinalTimeoutSeconds: TimeInterval {
-        #if DEBUG
-        if let raw = ProcessInfo.processInfo.environment["RECOGNIZEME_TIMEOUT_SECONDS"],
-           let parsed = TimeInterval(raw),
-           parsed > 0 {
-            return parsed
-        }
-        #endif
-        return defaultCardinalTimeoutSeconds
-    }
 
     static let ringCutoutDiameter: CGFloat = 212.0
     static let ringInitialDiameterRatio: Double = 0.88
@@ -408,9 +374,6 @@ nonisolated enum CaptureConstants {
 enum CapturePalette {
     /// System blue (`#007AFF`) for the capture ring and completion checkmark.
     static let ringBlue = Color(red: 0.0, green: 0.478, blue: 1.0)
-
-    /// Lighter ice-blue accent used for debug/HUD highlights.
-    static let ringIceBlue = Color(red: 0.42, green: 0.76, blue: 1.0)
 
     /// Adaptive Apple system green for the completed Face Recognition glyph in the App window.
     static let adaptiveSuccessGreen = Color(nsColor: .systemGreen)

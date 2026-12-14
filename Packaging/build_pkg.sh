@@ -26,6 +26,7 @@
 #   --ref-stable-app-icns-sha256 <hex>    Expected stable app `.icns` SHA-256 for cross-runner verify
 #   --ref-beta-app-icns-sha256 <hex>      Expected beta app `.icns` SHA-256 for cross-runner verify
 #   --ref-stable-prefpane-icns-sha256 <h> Expected stable prefPane `.icns` SHA-256 for cross-runner verify
+#   --ref-beta-prefpane-icns-sha256 <h>   Expected beta prefPane `.icns` SHA-256 for cross-runner verify
 #   --no-xcode-signing   Skip Xcode automatic signing during compile (auto-enabled when DEVELOPER_ID_APP is set)
 #   --allow-adhoc        Permit fallback to ad-hoc signing (WARNING: resets TCC permissions & Keychain ACLs)
 #   --keep-build-dir     Keep temporary build directory after build instead of auto-cleaning
@@ -57,6 +58,7 @@ WRITE_ICON_HASHES_PATH=""
 REF_STABLE_APP_ICNS_SHA256=""
 REF_BETA_APP_ICNS_SHA256=""
 REF_STABLE_PREFPANE_ICNS_SHA256=""
+REF_BETA_PREFPANE_ICNS_SHA256=""
 NO_XCODE_SIGNING=0
 ALLOW_ADHOC=0
 KEEP_BUILD_DIR=0
@@ -113,6 +115,11 @@ while [ $# -gt 0 ]; do
         --ref-stable-prefpane-icns-sha256)
             [ $# -ge 2 ] || { echo "ERROR: --ref-stable-prefpane-icns-sha256 requires a value." >&2; exit 2; }
             REF_STABLE_PREFPANE_ICNS_SHA256="$2"
+            shift 2
+            ;;
+        --ref-beta-prefpane-icns-sha256)
+            [ $# -ge 2 ] || { echo "ERROR: --ref-beta-prefpane-icns-sha256 requires a value." >&2; exit 2; }
+            REF_BETA_PREFPANE_ICNS_SHA256="$2"
             shift 2
             ;;
         --no-xcode-signing)
@@ -216,6 +223,7 @@ normalize_sha256_arg() {
 REF_STABLE_APP_ICNS_SHA256="$(normalize_sha256_arg --ref-stable-app-icns-sha256 "$REF_STABLE_APP_ICNS_SHA256")"
 REF_BETA_APP_ICNS_SHA256="$(normalize_sha256_arg --ref-beta-app-icns-sha256 "$REF_BETA_APP_ICNS_SHA256")"
 REF_STABLE_PREFPANE_ICNS_SHA256="$(normalize_sha256_arg --ref-stable-prefpane-icns-sha256 "$REF_STABLE_PREFPANE_ICNS_SHA256")"
+REF_BETA_PREFPANE_ICNS_SHA256="$(normalize_sha256_arg --ref-beta-prefpane-icns-sha256 "$REF_BETA_PREFPANE_ICNS_SHA256")"
 
 if [ -n "$WRITE_ICON_HASHES_PATH" ] && [ -L "$WRITE_ICON_HASHES_PATH" ]; then
     echo "ERROR: Refusing symlink target for --write-icon-hashes: $WRITE_ICON_HASHES_PATH" >&2
@@ -384,8 +392,14 @@ verify_bundle_metadata() {
     APP_BUILD_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$app_bundle/Contents/Info.plist")
     APP_MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$app_bundle/Contents/Info.plist")
     APP_ICON_NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIconName" "$app_bundle/Contents/Info.plist" 2>/dev/null || true)
+    local app_icon_file
+    app_icon_file=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" "$app_bundle/Contents/Info.plist" 2>/dev/null || true)
     if [ "$APP_ICON_NAME" != "$EXPECTED_APP_ICON_NAME" ]; then
         echo "ERROR: RecognizeMe.app CFBundleIconName '$APP_ICON_NAME' != expected '$EXPECTED_APP_ICON_NAME' for channel '$CHANNEL'" >&2
+        exit 1
+    fi
+    if [ "$app_icon_file" != "$EXPECTED_APP_ICON_NAME" ] && [ "$app_icon_file" != "${EXPECTED_APP_ICON_NAME}.icns" ]; then
+        echo "ERROR: RecognizeMe.app CFBundleIconFile '$app_icon_file' != expected '$EXPECTED_APP_ICON_NAME' for channel '$CHANNEL'" >&2
         exit 1
     fi
     if [ "$CHANNEL" = "beta" ]; then
@@ -481,6 +495,12 @@ verify_bundle_metadata() {
         echo "ERROR: RecognizeMe Settings.app CFBundleIconName '$SETTINGS_APP_ICON_NAME' != expected '$EXPECTED_APP_ICON_NAME' for channel '$CHANNEL'" >&2
         exit 1
     fi
+    local settings_app_icon_file
+    settings_app_icon_file=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" "$settings_app_bundle/Contents/Info.plist" 2>/dev/null || true)
+    if [ "$settings_app_icon_file" != "$EXPECTED_APP_ICON_NAME" ] && [ "$settings_app_icon_file" != "${EXPECTED_APP_ICON_NAME}.icns" ]; then
+        echo "ERROR: RecognizeMe Settings.app CFBundleIconFile '$settings_app_icon_file' != expected '$EXPECTED_APP_ICON_NAME' for channel '$CHANNEL'" >&2
+        exit 1
+    fi
     if /usr/libexec/PlistBuddy -c "Print :LSUIElement" "$settings_app_bundle/Contents/Info.plist" >/dev/null 2>&1; then
         echo "ERROR: LSUIElement must NOT be set on standalone RecognizeMe Settings.app" >&2
         exit 1
@@ -520,7 +540,7 @@ compute_reference_icon_hashes() {
               --enable-on-demand-resources NO \
               --development-region en \
               --target-device mac \
-              --minimum-deployment-target 15.0 \
+              --minimum-deployment-target "${APP_MIN_OS:-15.0}" \
               --platform macosx \
               --compile "$ref_dir/stable" \
               --output-partial-info-plist "$ref_dir/stable.plist" \
@@ -537,7 +557,7 @@ compute_reference_icon_hashes() {
               --enable-on-demand-resources NO \
               --development-region en \
               --target-device mac \
-              --minimum-deployment-target 15.0 \
+              --minimum-deployment-target "${APP_MIN_OS:-15.0}" \
               --platform macosx \
               --compile "$ref_dir/beta" \
               --output-partial-info-plist "$ref_dir/beta.plist" \
@@ -553,12 +573,41 @@ compute_reference_icon_hashes() {
     fi
 }
 
+verify_assets_car_icon_channel() {
+    local bundle_path="$1"
+    local car_path="$bundle_path/Contents/Resources/Assets.car"
+    test -f "$car_path" || { echo "ERROR: Missing compiled Assets.car in $bundle_path" >&2; exit 1; }
+    python3 - "$car_path" "$EXPECTED_APP_ICON_NAME" "$UNEXPECTED_APP_ICON_NAME" "$CHANNEL" <<'PY_CAR'
+import json, subprocess, sys
+car_path, expected, unexpected, channel = sys.argv[1:]
+raw = subprocess.check_output(["xcrun", "assetutil", "--info", car_path], text=True)
+entries = [it for it in json.loads(raw) if isinstance(it, dict)]
+has_expected_stack = any(
+    it.get("AssetType") == "IconImageStack" and it.get("Name") == expected
+    for it in entries
+)
+if not has_expected_stack:
+    raise SystemExit(f"ERROR: Assets.car ({car_path}) missing IconImageStack '{expected}' for channel '{channel}'.")
+leaked = sorted({
+    f"{it.get('AssetType')}:{it.get('Name')}"
+    for it in entries
+    if isinstance(it.get("Name"), str) and (it["Name"] == unexpected or it["Name"].startswith(unexpected + "/"))
+})
+if leaked:
+    raise SystemExit(
+        f"ERROR: Assets.car ({car_path}) leaked cross-channel icon entries for '{unexpected}' in channel '{channel}': {leaked}"
+    )
+PY_CAR
+}
+
 verify_bundle_icons() {
     local app_bundle="$1"
     local prefpane_bundle="$2"
     local settings_app_bundle="$3"
 
     compute_reference_icon_hashes
+    verify_assets_car_icon_channel "$app_bundle"
+    verify_assets_car_icon_channel "$settings_app_bundle"
 
     local app_icns="$app_bundle/Contents/Resources/${EXPECTED_APP_ICON_NAME}.icns"
     local settings_app_icns="$settings_app_bundle/Contents/Resources/${EXPECTED_APP_ICON_NAME}.icns"
@@ -608,6 +657,13 @@ verify_bundle_icons() {
         if [ "$prefpane_icns_sha" = "$REF_STABLE_PREFPANE_ICNS_SHA256" ]; then
             echo "ERROR: Beta prefPane icon SHA-256 unexpectedly equals stable source RecognizeMePrefPane.icns!" >&2
             exit 1
+        fi
+        if [ -n "$REF_BETA_PREFPANE_ICNS_SHA256" ] && [ "$prefpane_icns_sha" != "$REF_BETA_PREFPANE_ICNS_SHA256" ]; then
+            echo "ERROR: Beta prefPane icon SHA-256 mismatch! Got $prefpane_icns_sha, expected $REF_BETA_PREFPANE_ICNS_SHA256" >&2
+            exit 1
+        fi
+        if [ -z "$REF_BETA_PREFPANE_ICNS_SHA256" ]; then
+            REF_BETA_PREFPANE_ICNS_SHA256="$prefpane_icns_sha"
         fi
         local iconset_check="$BUILD_ROOT/verify_beta_prefpane.iconset"
         rm -rf "$iconset_check"
@@ -739,6 +795,7 @@ stage_build() {
 REF_STABLE_APP_ICNS_SHA256=$REF_STABLE_APP_ICNS_SHA256
 REF_BETA_APP_ICNS_SHA256=$REF_BETA_APP_ICNS_SHA256
 REF_STABLE_PREFPANE_ICNS_SHA256=$REF_STABLE_PREFPANE_ICNS_SHA256
+REF_BETA_PREFPANE_ICNS_SHA256=$REF_BETA_PREFPANE_ICNS_SHA256
 EOF_HASHES
     fi
 

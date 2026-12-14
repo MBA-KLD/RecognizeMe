@@ -142,10 +142,6 @@ nonisolated final class LockScreenCameraFeed: NSObject, @unchecked Sendable {
         state.withLock { $0.activeCameraIdentity }
     }
 
-    var activeCameraSource: CameraSourceKind? {
-        state.withLock { $0.activeCameraIdentity?.source }
-    }
-
     /// Marks whether the downstream consumer is currently busy processing a frame.
     /// While busy, incoming camera frames are discarded immediately without rasterizing `CGImage`.
     func setConsumerBusy(_ busy: Bool) {

@@ -37,9 +37,6 @@ nonisolated struct DynamicGovernancePruningResult: Sendable {
     let expiredInferred: Int
     let evictedConfirmed: Int
     let evictedInferred: Int
-
-    var expiredTotal: Int { expiredConfirmed + expiredInferred }
-    var evictedTotal: Int { evictedConfirmed + evictedInferred }
 }
 
 nonisolated enum TemplateEvolutionAlgorithms {

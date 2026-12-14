@@ -44,6 +44,10 @@ struct RecognizeMeSettingsView: View {
 
     var body: some View {
         Form {
+            if let activationNotice = model.activationNotice,
+               let message = model.activationNoticeMessage {
+                ActivationNoticeSectionView(model: model, notice: activationNotice, message: message)
+            }
             PasswordSectionView(model: model)
             FaceRecognitionSectionView(model: model)
             SecurityPermissionsSectionView(model: model)
@@ -134,6 +138,55 @@ struct RecognizeMeSettingsView: View {
                 return L10n.string("pane.dialog.removeFace.primaryPromotesAlternateMessage")
             }
             return L10n.string("pane.dialog.removeTemplates.message")
+        }
+    }
+}
+
+// MARK: - Section 0: Post-Update / Recovery Activation Notice
+
+private struct ActivationNoticeSectionView: View {
+    let model: SettingsViewModel
+    let notice: SettingsViewModel.ActivationNotice
+    let message: String
+
+    var body: some View {
+        Section {
+            LabeledContent {
+                switch notice {
+                case .agentStopped:
+                    Button(L10n.string("pane.activation.startAgentButton")) {
+                        model.startResidentAgent()
+                    }
+                    .fixedSize()
+                case .vaultUnavailable:
+                    Button(L10n.string("enroll.action.tryAgain")) {
+                        model.retryVaultLoad()
+                    }
+                    .disabled(model.isRetryingVault)
+                    .fixedSize()
+                case .lockedOut:
+                    Button(L10n.string("pane.security.lockoutResetButton")) {
+                        model.resetLockout()
+                    }
+                    .disabled(model.isResettingLockout)
+                    .fixedSize()
+                case .escrowReadFailed:
+                    Button(L10n.string("pane.password.changeButton")) {
+                        model.openPasscodeSetup()
+                    }
+                    .fixedSize()
+                case .calibrationUnavailable:
+                    EmptyView()
+                }
+            } label: {
+                Label {
+                    Text(message)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+            }
         }
     }
 }
@@ -528,7 +581,7 @@ private struct SecurityPermissionsSectionView: View {
                                 .font(.callout)
                                 .foregroundStyle(.orange)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Text(L10n.string("protectionOverride.guidance"))
+                            Text(model.controlPermissionGuidance)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)

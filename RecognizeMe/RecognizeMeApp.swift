@@ -81,7 +81,7 @@ private nonisolated struct AgentLaunchOptions: Sendable {
         if let rawBadge = env["RECOGNIZEME_BADGE"], !rawBadge.isEmpty {
             opts.badgeText = rawBadge
         }
-        if env["RECOGNIZEME_PAGE"] != nil || env["RECOGNIZEME_DEMO_SCENARIO"] != nil {
+        if env["RECOGNIZEME_PAGE"] != nil {
             opts.openEnrollmentOnLaunch = true
         }
         #endif
@@ -299,7 +299,6 @@ final class RecognizeMeAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
         }
         updater.start(performInitialBackgroundCheck: !options.checkForUpdatesOnLaunch)
 
-        let launchedFromSparkleRelaunch = SparkleUpdateController.consumeFreshSparkleRelaunchMarker()
         let launchedAsLoginItem = Self.wasLaunchedAsLoginItem()
         let hasExplicitLaunchAction = options.checkForUpdatesOnLaunch
             || options.exportLogsUIOnLaunch
@@ -309,6 +308,12 @@ final class RecognizeMeAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
             || options.openPasscodeSetupOnLaunch
             || options.openSetupOnLaunch
             || options.requestCameraAccessOnLaunch
+        let shouldRouteDefaultInteractiveLaunch = !hasExplicitLaunchAction && !options.backgroundOnly && !launchedAsLoginItem
+        // Only consume the one-shot Sparkle relaunch marker when routing an interactive launch so
+        // `postinstall`'s `--background` launch never steals the marker from Sparkle's own relaunch.
+        let launchedFromSparkleRelaunch = shouldRouteDefaultInteractiveLaunch
+            ? SparkleUpdateController.consumeFreshSparkleRelaunchMarker()
+            : false
 
         if options.checkForUpdatesOnLaunch {
             _ = updater.checkForUpdatesFromUser()
@@ -339,14 +344,13 @@ final class RecognizeMeAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
             )
         }
 
-        // One-shot install/upgrade finalization runs after `refreshReadinessState()` populates
-        // `loginItemState` via `SMAppService.mainApp.status`, then handles default interactive launch routing.
+        // One-shot install/upgrade finalization runs after startup completes (policy ready +
+        // listeners active + initial readiness & `SMAppService.mainApp.status` populated).
         Task { @MainActor [weak self] in
             guard let self, let agent = self.agent else { return }
-            await agent.waitForPolicyReady()
-            await agent.refreshReadinessState()
+            await agent.waitForStartupReady()
             await self.performVersionFinalizationIfNeeded(agent: agent)
-            if !hasExplicitLaunchAction && !self.options.backgroundOnly && !launchedAsLoginItem {
+            if shouldRouteDefaultInteractiveLaunch {
                 if self.isInitialSetupComplete(agent: agent) {
                     // Already configured -> keep Sparkle upgrade relaunches quiet (postinstall already
                     // reopens whichever settings host was open before the update); otherwise open the installed settings host.
@@ -436,8 +440,10 @@ final class RecognizeMeAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
         guard settings.lastSeenAppVersion != currentVersion else { return }
 
         let isUpgrade = (settings.lastSeenAppVersion != nil)
-        // Fresh PKG install or PKG upgrade -> register/re-register Login Item cleanly via `SMAppService.mainApp`.
-        if agent.permissions.loginItemState == .notRegistered || isUpgrade {
+        // Fresh PKG install -> enable Launch at Login; upgrade -> refresh an existing Login Item
+        // registration without re-enabling it if the user explicitly turned Launch at Login off.
+        if (!isUpgrade && agent.permissions.loginItemState == .notRegistered)
+            || (isUpgrade && agent.permissions.loginItemState != .notRegistered) {
             agent.permissions.setLoginItemEnabled(true)
         }
         settings.lastSeenAppVersion = currentVersion
@@ -1387,7 +1393,7 @@ final class RecognizeMeAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
                 cameraAuthorization = AgentSystemPermissions.currentCameraAuthorization().rawValue
                 let controlAccess = AgentSystemPermissions.currentControlAccess()
                 protectionOverride = controlAccess
-                accessibilityTrusted = controlAccess.accessibilityTrusted
+                accessibilityTrusted = controlAccess.permitsLockScreenControl
                 loginItemStatus = (localLoginItemState ?? .notRegistered).rawValue
                 enrolledTemplateCount = summary.enrolledUserCount
                 enrolledFaces = summary.evolutionStatuses.map(CLIEnrolledFaceEntry.init(from:))

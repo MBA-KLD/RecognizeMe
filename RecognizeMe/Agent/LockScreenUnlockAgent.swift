@@ -5,7 +5,7 @@
 //
 //  Resident macOS LSUIElement lock-screen unlock agent coordinating:
 //    1. Lock-screen / screensaver state sensor (`LockScreenSessionMonitor` + display sleep/wake)
-//    2. Lock-screen Notch Island presentation (`LockScreenIslandController` via `LockScreenIslandPresenting`)
+//    2. Lock-screen Notch Island presentation (`LockScreenIslandController`)
 //    3. Recognition pipeline (`RecognitionPipelineRuntime` -> `AuthenticationSession` + `DualVerdictCoordinator`)
 //    4. Keychain escrow redemption & per-character Unicode CGEvent injection (`LockScreenPasswordInjector`)
 //
@@ -171,6 +171,7 @@ final class LockScreenUnlockAgent {
         }
     }
     private(set) var vaultLoadFailure: VaultLoadFailure?
+    private(set) var escrowReadError: String?
     private(set) var enrolledUserCount: Int = 0
     private(set) var hasEscrowedSecret: Bool = false
     private(set) var adjudicatorCounters: AdjudicatorCounters = AdjudicatorCounters()
@@ -412,6 +413,17 @@ final class LockScreenUnlockAgent {
         }
         policyReadyTask = readyTask
 
+        // Pre-load external camera approval concurrently with policy initialization so an immediate lock
+        // never observes a cold `nil` cache without adding serial Keychain IPC before listeners start.
+        let startupApprovalStore = externalCameraApprovalStore
+        let approvalLoadTask = Task.detached(priority: .utility) { () -> Result<ExternalCameraApprovalRecord?, Error> in
+            do {
+                return .success(try startupApprovalStore.load())
+            } catch {
+                return .failure(error)
+            }
+        }
+
         // 3. Only AFTER policy initialization completes, install sleep/wake & lock-screen listeners.
         startupTask = Task { @MainActor [weak self] in
             defer {
@@ -420,8 +432,12 @@ final class LockScreenUnlockAgent {
                 }
             }
             await readyTask.value
-            guard let self, self.lifecycleGeneration == generation, self.isRunning, !Task.isCancelled else { return }
+            guard let self, self.lifecycleGeneration == generation, self.isRunning, !Task.isCancelled else {
+                approvalLoadTask.cancel()
+                return
+            }
             guard self.startupPolicyState.isReady else {
+                approvalLoadTask.cancel()
                 await self.refreshReadinessState(forcePublish: true)
                 return
             }
@@ -434,14 +450,10 @@ final class LockScreenUnlockAgent {
                 self?.handleSystemEdgeLightActiveChanged(active)
             }
 
-            // Pre-load external camera approval before activating lock-screen listeners so an immediate lock
-            // never observes a cold `nil` cache on Macs relying on an approved external camera.
-            let startupApprovalStore = self.externalCameraApprovalStore
-            do {
-                self.externalCameraApprovalRecord = try await Task.detached(priority: .utility) {
-                    try startupApprovalStore.load()
-                }.value
-            } catch {
+            switch await approvalLoadTask.value {
+            case .success(let record):
+                self.externalCameraApprovalRecord = record
+            case .failure(let error):
                 self.externalCameraApprovalRecord = nil
                 NSLog("RecognizeMe: failed to load external camera approval during startup: \(error)")
             }
@@ -456,7 +468,7 @@ final class LockScreenUnlockAgent {
             // Startup TTL cleaner pass (plus daily periodic sweep below).
             _ = await self.pipelineRuntime.adjudicator.purgeExpiredDynamicObservations()
             self.startDailyDynamicCleanupSchedule()
-            await self.refreshReadinessState()
+            await self.refreshReadinessState(reloadExternalCameraApproval: false)
             guard self.lifecycleGeneration == generation, self.isRunning, !Task.isCancelled else { return }
 
             if self.currentSettings.agentEnabled && self.sessionMonitor.snapshot.shouldPresentLockIsland && !self.previousLockPresented {
@@ -697,7 +709,11 @@ final class LockScreenUnlockAgent {
     /// Refreshes Adjudicator readiness, enrolled templates count, Keychain escrow presence, and permissions.
     /// Executes Keychain & ServiceManagement IPC strictly off `@MainActor` via a single actor hop so the UI never blocks.
     /// Concurrent callers coalesce onto the in-flight pass and schedule at most one follow-up pass, preserving `forcePublish: true`.
-    func refreshReadinessState(forcePublish: Bool = false, retryUnavailable: Bool = false) async {
+    func refreshReadinessState(
+        forcePublish: Bool = false,
+        retryUnavailable: Bool = false,
+        reloadExternalCameraApproval: Bool = true
+    ) async {
         if retryUnavailable { pendingStorageRetry = true }
         if forcePublish {
             pendingForcePublish = true
@@ -716,6 +732,7 @@ final class LockScreenUnlockAgent {
                 self.pendingForcePublish = false
             }
 
+            var shouldReloadApproval = reloadExternalCameraApproval
             repeat {
                 self.pendingReadinessFollowUp = false
                 let shouldForcePublish = self.pendingForcePublish
@@ -725,15 +742,18 @@ final class LockScreenUnlockAgent {
 
                 await self.waitForPolicyReady()
                 await self.permissions.refreshAsync()
-                let approvalStore = self.externalCameraApprovalStore
-                do {
-                    self.externalCameraApprovalRecord = try await Task.detached(priority: .utility) {
-                        try approvalStore.load()
-                    }.value
-                } catch {
-                    self.externalCameraApprovalRecord = nil
-                    NSLog("RecognizeMe: failed to load external camera approval: \(error)")
+                if shouldReloadApproval {
+                    let approvalStore = self.externalCameraApprovalStore
+                    do {
+                        self.externalCameraApprovalRecord = try await Task.detached(priority: .utility) {
+                            try approvalStore.load()
+                        }.value
+                    } catch {
+                        self.externalCameraApprovalRecord = nil
+                        NSLog("RecognizeMe: failed to load external camera approval: \(error)")
+                    }
                 }
+                shouldReloadApproval = true
                 guard self.startupPolicyState.isReady else {
                     self.readinessState = .lockedOut(reason: .system)
                     self.publishStatusSnapshot(force: shouldForcePublish)
@@ -808,7 +828,7 @@ final class LockScreenUnlockAgent {
             phase: phase.rawValue,
             cameraState: permissions.cameraState.rawValue,
             cameraAuthorized: permissions.cameraState.isGranted,
-            accessibilityTrusted: permissions.controlAccess.accessibilityTrusted,
+            accessibilityTrusted: permissions.controlAccess.permitsLockScreenControl,
             protectionOverride: permissions.controlAccess,
             loginItemState: permissions.loginItemState.rawValue,
             approvedExternalCamera: externalCameraApprovalRecord?.summary,
@@ -818,6 +838,7 @@ final class LockScreenUnlockAgent {
             readinessState: readinessString,
             startupPolicyState: startupPolicyState.statusName,
             vaultLoadError: vaultLoadFailure?.diagnostic,
+            escrowReadError: escrowReadError,
             hasDynamicObservations: faceSnapshots.contains(where: \.hasDynamicObservations),
             confirmedDynamicCount: summaryConfirmedCount,
             inferredDynamicCount: summaryInferredCount,
@@ -834,12 +855,21 @@ final class LockScreenUnlockAgent {
         }
         lastPublishedSnapshot = snapshot
 
+        let currentPID = Self.cachedPID
         if synchronous {
             Self.statusIOQueue.sync {
+                if !snapshot.isAgentRunning,
+                   RecognizeMeSettingsStore.isStatusSnapshotOwnedByDifferentLivePID(currentPID: currentPID) {
+                    return
+                }
                 _ = RecognizeMeSettingsStore.saveStatusSnapshot(snapshot, notify: true)
             }
         } else {
             Self.statusIOQueue.async {
+                if !snapshot.isAgentRunning,
+                   RecognizeMeSettingsStore.isStatusSnapshotOwnedByDifferentLivePID(currentPID: currentPID) {
+                    return
+                }
                 RecognizeMeSettingsStore.saveStatusSnapshot(snapshot, notify: true)
             }
         }
@@ -854,6 +884,7 @@ final class LockScreenUnlockAgent {
             throw EscrowVaultError.secretNotConfigured
         }
         try await pipelineRuntime.adjudicator.storeEscrowedSecret(bytes)
+        escrowReadError = nil
         guard await pipelineRuntime.adjudicator.recordManualAuthWatermark() else {
             await refreshReadinessState(forcePublish: true)
             throw AdjudicatorError.lockoutStateUnavailable
@@ -868,6 +899,7 @@ final class LockScreenUnlockAgent {
             await refreshReadinessState(forcePublish: true)
             return false
         }
+        escrowReadError = nil
         recordEvent(event: "escrow_secret_cleared", detail: "keychain_deleted")
         await refreshReadinessState()
         return true
@@ -1009,6 +1041,7 @@ final class LockScreenUnlockAgent {
         }
         guard canReset() else { return finish(.resetFailed(.notReady)) }
         let saved = await pipelineRuntime.adjudicator.resetLockoutAfterPasscodeAuth()
+        if saved { escrowReadError = nil }
         await refreshReadinessState(forcePublish: true, retryUnavailable: true)
         guard saved else { return finish(.resetFailed(.keychain)) }
         guard vaultLoadFailure == nil else { return finish(.resetFailed(.vault)) }
@@ -1228,8 +1261,19 @@ final class LockScreenUnlockAgent {
             }
 
             // 1. Strict fail-closed preflight (zero prompts, zero camera activation on failure).
+            //    If a prior startup/post-update storage fault left Vault or Keychain unavailable,
+            //    retry once on lock onset so transient faults self-heal without requiring a manual cycle.
             let cameraAuth = AgentSystemPermissions.currentCameraAuthorization()
             let controlAccess = self.permissions.refreshControlAccess()
+            let needsStorageRetry = self.vaultLoadFailure != nil || self.readinessState == .lockedOut(reason: .system)
+            if needsStorageRetry {
+                let summary = await self.pipelineRuntime.adjudicator.readinessSummary(retryUnavailable: true)
+                guard self.isCycleActive(cycleID) else { return }
+                self.vaultLoadFailure = summary.vaultLoadFailure
+                self.enrolledUserCount = summary.enrolledUserCount
+                self.hasEscrowedSecret = summary.hasEscrowedSecret
+                self.templateEvolutionStatuses = summary.evolutionStatuses
+            }
             let readiness = await self.pipelineRuntime.adjudicator.syncState()
             guard self.isCycleActive(cycleID) else { return }
 
@@ -1370,26 +1414,30 @@ final class LockScreenUnlockAgent {
         // Start camera feed freshly in zero-copy CVPixelBuffer mode for post-lock absence/presence observation.
         cameraFeed.setRasterizeCGImage(false)
         if !cameraFeed.isRunning {
-            let detector = facePresenceDetector
-            cameraFeed.start(
-                approvedExternalCamera: externalCameraApprovalRecord?.matchIdentity,
-                onFrame: { [weak self] frame in
-                    self?.handleCameraFeedFrameOnVideoQueue(frame, cycleID: cycleID, detector: detector)
-                },
-                onCameraSelected: { [weak self] identity in
-                    Task { @MainActor [weak self] in
-                        self?.handleLockCameraSelected(identity, cycleID: cycleID)
-                    }
-                },
-                onError: { [weak self] camError in
-                    Task { @MainActor [weak self] in
-                        self?.handleCameraFeedError(camError, cycleID: cycleID)
-                    }
-                }
-            )
+            startCameraFeedForLockCycle(cycleID: cycleID)
         } else {
             cameraFeed.setConsumerBusy(false)
         }
+    }
+
+    private func startCameraFeedForLockCycle(cycleID: UUID) {
+        let detector = facePresenceDetector
+        cameraFeed.start(
+            approvedExternalCamera: externalCameraApprovalRecord?.matchIdentity,
+            onFrame: { [weak self] frame in
+                self?.handleCameraFeedFrameOnVideoQueue(frame, cycleID: cycleID, detector: detector)
+            },
+            onCameraSelected: { [weak self] identity in
+                Task { @MainActor [weak self] in
+                    self?.handleLockCameraSelected(identity, cycleID: cycleID)
+                }
+            },
+            onError: { [weak self] camError in
+                Task { @MainActor [weak self] in
+                    self?.handleCameraFeedError(camError, cycleID: cycleID)
+                }
+            }
+        )
     }
 
     private func armIntentInputDetectorNow(lockMediaTime: CFTimeInterval) {
@@ -1575,23 +1623,7 @@ final class LockScreenUnlockAgent {
         // Keep lock-screen camera feed continuously open across retries (zero stop/start flicker).
         cameraFeed.setRasterizeCGImage(true)
         if !cameraFeed.isRunning {
-            let detector = facePresenceDetector
-            cameraFeed.start(
-                approvedExternalCamera: externalCameraApprovalRecord?.matchIdentity,
-                onFrame: { [weak self] frame in
-                    self?.handleCameraFeedFrameOnVideoQueue(frame, cycleID: cycleID, detector: detector)
-                },
-                onCameraSelected: { [weak self] identity in
-                    Task { @MainActor [weak self] in
-                        self?.handleLockCameraSelected(identity, cycleID: cycleID)
-                    }
-                },
-                onError: { [weak self] camError in
-                    Task { @MainActor [weak self] in
-                        self?.handleCameraFeedError(camError, cycleID: cycleID)
-                    }
-                }
-            )
+            startCameraFeedForLockCycle(cycleID: cycleID)
         } else if let initialFrame {
             handleCameraFrame(initialFrame, cycleID: cycleID)
         } else {
@@ -2197,6 +2229,10 @@ final class LockScreenUnlockAgent {
         switch outcome {
         case .injected(let diag):
             didInjectInCurrentLock = true
+            if escrowReadError != nil {
+                escrowReadError = nil
+                publishStatusSnapshot()
+            }
             pendingEvolutionMatchInfo = matchInfo
             phase = .unlockedRetracting
             // Keep the lock closed on the Notch until macOS actually unlocks and enters the desktop
@@ -2231,6 +2267,9 @@ final class LockScreenUnlockAgent {
             if abortReason == .accessibilityNotTrusted {
                 permissions.refreshControlAccess()
                 publishStatusSnapshot()
+            } else if abortReason == .escrowSecretUnavailable {
+                escrowReadError = abortReason.rawValue
+                publishStatusSnapshot(force: true)
             }
             failClosedYield(
                 cycleID: cycleID,
@@ -2406,50 +2445,7 @@ final class LockScreenUnlockAgent {
         }
     }
 
-    private func failClosedYield(
-        cycleID: UUID,
-        phase targetPhase: AgentUnlockPhase,
-        event: String,
-        detail: String
-    ) {
-        guard isCycleActive(cycleID) else { return }
-        lockCycleID = UUID() // invalidate any further callbacks from this cycle
-        didInjectInCurrentLock = false
-        isObservingUnlockGate = false
-        observationGeneration &+= 1
-        intentInputMonitorTask?.cancel()
-        intentInputMonitorTask = nil
-        intentInputDetector.reset()
-        unlockGate.reset()
-        isScanningActive = false
-        isFrameInFlight = false
-        pendingCameraSourceAuditAttempt = nil
-        pendingAuthAttemptStartAudit = nil
-        attemptTimeoutTask?.cancel()
-        attemptTimeoutTask = nil
-        reauthTimeoutTask?.cancel()
-        reauthTimeoutTask = nil
-        postInjectionWatchdogTask?.cancel()
-        postInjectionWatchdogTask = nil
-        activeAttemptTask?.cancel()
-        activeAttemptTask = nil
-
-        cameraFeed.stop()
-        stopEdgeLightForSessionEnd(immediate: false)
-        let activeSession = authSession
-        authSession = nil
-        if let activeSession {
-            Task { await activeSession.cancel() }
-        }
-
-        phase = targetPhase
-        if islandController.isVisibleOnLockScreen {
-            islandController.yieldToPasscode()
-        }
-        recordEvent(event: event, detail: detail, includeLockElapsed: true)
-    }
-
-    private func cancelActiveLockCycle(dismissIsland: Bool) {
+    private func teardownLockCycleTasksAndCapture(immediateEdgeLightStop: Bool) {
         lockCycleID = UUID()
         isObservingUnlockGate = false
         observationGeneration &+= 1
@@ -2469,7 +2465,7 @@ final class LockScreenUnlockAgent {
         reauthTimeoutTask = nil
         postInjectionWatchdogTask?.cancel()
         postInjectionWatchdogTask = nil
-        stopEdgeLightForSessionEnd(immediate: true)
+        stopEdgeLightForSessionEnd(immediate: immediateEdgeLightStop)
         cameraFeed.stop()
 
         let activeSession = authSession
@@ -2477,6 +2473,27 @@ final class LockScreenUnlockAgent {
         if let activeSession {
             Task { await activeSession.cancel() }
         }
+    }
+
+    private func failClosedYield(
+        cycleID: UUID,
+        phase targetPhase: AgentUnlockPhase,
+        event: String,
+        detail: String
+    ) {
+        guard isCycleActive(cycleID) else { return }
+        didInjectInCurrentLock = false
+        teardownLockCycleTasksAndCapture(immediateEdgeLightStop: false)
+
+        phase = targetPhase
+        if islandController.isVisibleOnLockScreen {
+            islandController.yieldToPasscode()
+        }
+        recordEvent(event: event, detail: detail, includeLockElapsed: true)
+    }
+
+    private func cancelActiveLockCycle(dismissIsland: Bool) {
+        teardownLockCycleTasksAndCapture(immediateEdgeLightStop: true)
 
         if dismissIsland {
             islandController.dismissForUnlock()

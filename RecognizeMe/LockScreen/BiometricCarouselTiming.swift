@@ -32,11 +32,6 @@ nonisolated struct BiometricCarouselFrame: Equatable, Sendable {
     let fingerprintOpacity: Double
     let fingerprintBlurRadius: CGFloat
     let fingerprintScale: CGFloat
-
-    /// Active dominant glyph (`true` when Face is primary, `false` when Fingerprint is primary).
-    var isFingerprintDominant: Bool {
-        fingerprintOpacity > faceOpacity
-    }
 }
 
 nonisolated enum BiometricCarouselTiming {

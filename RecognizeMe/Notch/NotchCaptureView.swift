@@ -21,9 +21,6 @@ import SwiftUI
 struct NotchCaptureView: View {
     let coordinator: CaptureCoordinator
     var language: AppLocaleOverride? = nil
-    var immediateForSnapshot: Bool = false
-    /// Optional explicit presentation override for deterministic frame-by-frame recording.
-    var ringPresentationOverride: RingPresentation? = nil
 
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
@@ -71,12 +68,8 @@ struct NotchCaptureView: View {
 
                     let showingLiveVideo = (coordinator.previewLayer != nil && coordinator.hasLiveCameraFrame)
 
-                    if !showingLiveVideo || coordinator.showsSimulatedCameraBackdrop {
-                        SimulatedPreviewBackdrop(
-                            isBlurred: !showingLiveVideo && shouldBlurPreview,
-                            showSilhouette: coordinator.showsSimulatedCameraBackdrop,
-                            facePresent: coordinator.simulatedFacePresent
-                        )
+                    if !showingLiveVideo {
+                        WarmupPreviewBackdrop(isBlurred: shouldBlurPreview)
                         .transition(.opacity)
                         .animation(.easeOut(duration: 0.22), value: showingLiveVideo)
                     }
@@ -100,15 +93,13 @@ struct NotchCaptureView: View {
                         fillState: coordinator.fillState,
                         showCheckmark: coordinator.showCheckmark,
                         cutoutDiameter: CaptureConstants.ringCutoutDiameter,
-                        isPreviewBlurred: shouldBlurPreview,
-                        presentationOverride: ringPresentationOverride,
-                        immediateCheckmarkForSnapshot: immediateForSnapshot
+                        isPreviewBlurred: shouldBlurPreview
                     )
                 }
                 .frame(width: metrics.previewSize, height: metrics.previewSize)
                 .clipShape(RoundedRectangle(cornerRadius: metrics.previewCornerRadius, style: .continuous))
                 .overlay(alignment: .topTrailing) {
-                    if !immediateForSnapshot && contentVisible && coordinator.phase != .saved && !coordinator.isCancellingCapture {
+                    if contentVisible && coordinator.phase != .saved && !coordinator.isCancellingCapture {
                         NotchCancelButton(
                             helpText: CaptureStrings.cancelButtonTitle(language: language),
                             action: {
@@ -580,12 +571,10 @@ private struct NotchGuidanceTextView: View {
     }
 }
 
-// MARK: - Warm-up / Demo Preview Backdrop (used only while camera warms up or in demo snapshot mode)
+// MARK: - Warm-up Preview Backdrop (shown only before the first live camera frame arrives)
 
-private struct SimulatedPreviewBackdrop: View {
+private struct WarmupPreviewBackdrop: View {
     let isBlurred: Bool
-    let showSilhouette: Bool
-    let facePresent: Bool
 
     var body: some View {
         ZStack {
@@ -600,30 +589,16 @@ private struct SimulatedPreviewBackdrop: View {
 
             RadialGradient(
                 colors: [
-                    Color(red: 0.34, green: 0.32, blue: 0.30).opacity(showSilhouette && facePresent ? 0.52 : 0.22),
+                    Color(red: 0.34, green: 0.32, blue: 0.30).opacity(0.22),
                     Color.clear,
                 ],
                 center: .center,
                 startRadius: 10,
                 endRadius: 150
             )
-
-            if showSilhouette && facePresent {
-                VStack(spacing: 10) {
-                    Ellipse()
-                        .fill(Color(red: 0.64, green: 0.50, blue: 0.38).opacity(0.65))
-                        .frame(width: 104, height: 132)
-                    Capsule()
-                        .fill(Color(red: 0.62, green: 0.62, blue: 0.60).opacity(0.50))
-                        .frame(width: 210, height: 84)
-                }
-                .offset(y: 44)
-                .transition(.opacity)
-            }
         }
         .blur(radius: isBlurred ? 11.5 : 0.0)
         .scaleEffect(isBlurred ? 1.07 : 1.0)
         .animation(.easeInOut(duration: 0.44), value: isBlurred)
-        .animation(.easeInOut(duration: 0.35), value: facePresent)
     }
 }

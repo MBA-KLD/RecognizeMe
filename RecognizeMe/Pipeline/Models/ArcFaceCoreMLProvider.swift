@@ -84,7 +84,6 @@ nonisolated final class ArcFaceCoreMLProvider: FacePrintModelProvider, @unchecke
         }
 
         let startTime = CACurrentMediaTime()
-
         let output: MLFeatureProvider
         do {
             output = try runner.predict(grayscalePixels: crop.pixels)
@@ -92,6 +91,35 @@ nonisolated final class ArcFaceCoreMLProvider: FacePrintModelProvider, @unchecke
             throw FacePrintProviderError.predictionFailed("CoreML prediction failed: \(error.localizedDescription)")
         }
 
+        let elapsedMs = (CACurrentMediaTime() - startTime) * 1000.0
+        return try decodeOutput(output, inferenceMilliseconds: elapsedMs)
+    }
+
+    func extractFacePrints(from crops: [GrayscaleFaceCrop]) throws -> [FacePrintOutput] {
+        guard !crops.isEmpty else { return [] }
+        for crop in crops where crop.sideLength != inputSideLength {
+            throw FacePrintProviderError.invalidInputDimensions(
+                expected: inputSideLength,
+                actual: crop.sideLength
+            )
+        }
+
+        let startTime = CACurrentMediaTime()
+        let outputs: [MLFeatureProvider]
+        do {
+            outputs = try runner.predictBatch(grayscalePixelBatches: crops.map(\.pixels))
+        } catch {
+            throw FacePrintProviderError.predictionFailed("CoreML batch prediction failed: \(error.localizedDescription)")
+        }
+        guard outputs.count == crops.count else {
+            throw FacePrintProviderError.predictionFailed("CoreML batch output count mismatch (\(outputs.count) vs \(crops.count)).")
+        }
+
+        let perCropMs = ((CACurrentMediaTime() - startTime) * 1000.0) / Double(crops.count)
+        return try outputs.map { try decodeOutput($0, inferenceMilliseconds: perCropMs) }
+    }
+
+    private func decodeOutput(_ output: MLFeatureProvider, inferenceMilliseconds: Double) throws -> FacePrintOutput {
         guard let embArray = output.featureValue(for: embeddingFeatureName)?.multiArrayValue else {
             throw FacePrintProviderError.predictionFailed("Missing output tensor '\(embeddingFeatureName)'.")
         }
@@ -116,11 +144,10 @@ nonisolated final class ArcFaceCoreMLProvider: FacePrintModelProvider, @unchecke
             confidence = rawNorm
         }
 
-        let elapsedMs = (CACurrentMediaTime() - startTime) * 1000.0
         return FacePrintOutput(
             embedding: normalizedEmbedding,
             confidence: confidence,
-            inferenceMilliseconds: elapsedMs,
+            inferenceMilliseconds: inferenceMilliseconds,
             providerID: providerIdentifier
         )
     }

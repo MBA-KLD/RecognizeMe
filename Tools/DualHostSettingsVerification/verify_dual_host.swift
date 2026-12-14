@@ -395,6 +395,307 @@ private func testD2CrossHostInstantSync() throws {
         try FileManager.default.removeItem(at: artifact)
     }
     print("[PASS] D2: Instant bidirectional Host A <-> Host B settings sync and shared status propagation verified.")
+    try testD6PostUpdateActivationVisibilityProperty()
+}
+
+@MainActor
+private func testD6PostUpdateActivationVisibilityProperty() throws {
+    let tempDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("recognizeme-d6-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let settingsURL = tempDir.appendingPathComponent("settings.json")
+    let statusURL = tempDir.appendingPathComponent("agent-status.json")
+    let vaultURL = tempDir.appendingPathComponent("Vault", isDirectory: true)
+    let notifObject = "ryo.RecognizeMe.d6.\(UUID().uuidString)"
+    let livePID: Int32 = 88422
+    let faceID = UUID()
+
+    let hostA = SettingsViewModel(
+        hostKind: .prefPane,
+        settingsFileURL: settingsURL,
+        statusFileURL: statusURL,
+        vaultDirectoryURL: vaultURL,
+        notificationObject: notifObject,
+        isLiveResident: { $0.isAgentRunning && $0.agentPID == livePID }
+    )
+    let hostB = SettingsViewModel(
+        hostKind: .settingsApp,
+        settingsFileURL: settingsURL,
+        statusFileURL: statusURL,
+        vaultDirectoryURL: vaultURL,
+        notificationObject: notifObject,
+        isLiveResident: { $0.isAgentRunning && $0.agentPID == livePID }
+    )
+    hostA.activate()
+    hostB.activate()
+    defer {
+        hostA.deactivate()
+        hostB.deactivate()
+    }
+
+    _ = RecognizeMeSettingsStore.saveSettings(
+        RecognizeMeSettings(agentEnabled: true),
+        to: settingsURL,
+        notify: false
+    )
+
+    let readinessStates = [
+        "ready",
+        "disabled",
+        "vaultUnavailable",
+        "noEnrolledTemplate",
+        "noEscrowedSecret",
+        "lockedOut:reauthTimeout",
+        "lockedOut:system",
+        "lockedOut:consecutiveFailures",
+        "lockedOut:spoofSuspected",
+        "lockedOut:passcode",
+    ]
+    var checkedCases = 0
+    for agentRunning in [false, true] {
+        for readiness in readinessStates {
+            for escrowErr in [nil, "escrowSecretUnavailable"] {
+                let faces: [EnrolledFaceSlotSnapshot] = readiness == "noEnrolledTemplate" ? [] : [
+                    EnrolledFaceSlotSnapshot(userID: faceID, role: .primary, createdAtISO8601: "2026-12-13T00:00:00Z")
+                ]
+                let hasEscrow = (readiness != "noEscrowedSecret")
+                let snap = RecognizeMeAgentStatusSnapshot(
+                    appVersion: "1.7.1 (202612130001)",
+                    agentPID: livePID,
+                    isAgentRunning: agentRunning,
+                    agentEnabled: true,
+                    phase: agentRunning ? "standbyUnlocked" : "stopped",
+                    cameraState: "authorized",
+                    cameraAuthorized: true,
+                    accessibilityTrusted: true,
+                    protectionOverride: LockScreenControlAccess(
+                        scope: .allApplications,
+                        accessibilityTrusted: true,
+                        lockScreenTargetTrusted: nil,
+                        postEventAccess: true
+                    ),
+                    loginItemState: "enabled",
+                    enrolledUserCount: faces.count,
+                    enrolledFaces: faces,
+                    hasEscrowedSecret: hasEscrow,
+                    readinessState: readiness,
+                    startupPolicyState: "ready",
+                    vaultLoadError: readiness == "vaultUnavailable" ? "path=Vault/ code=-25308" : nil,
+                    escrowReadError: escrowErr
+                )
+                _ = RecognizeMeSettingsStore.saveStatusSnapshot(
+                    snap, to: statusURL, notify: true, notificationObject: notifObject
+                )
+                let synced = waitForCondition(timeout: 2.0) {
+                    hostA.isAgentProcessAlive == agentRunning
+                        && hostB.isAgentProcessAlive == agentRunning
+                        && hostA.status?.readinessState == readiness
+                        && hostB.status?.readinessState == readiness
+                        && hostA.status?.escrowReadError == escrowErr
+                        && hostB.status?.escrowReadError == escrowErr
+                }
+                try check(synced, "D6 hosts failed to converge for running=\(agentRunning) readiness=\(readiness) escrowErr=\(String(describing: escrowErr))")
+
+                let canUnlockOnNextLock = agentRunning
+                    && readiness == "ready"
+                    && escrowErr == nil
+                    && hasEscrow
+                    && !faces.isEmpty
+
+                for (label, host) in [("prefPane", hostA), ("settingsApp", hostB)] {
+                    let explicitlySignaled = (host.activationNotice != nil && host.activationNoticeMessage != nil)
+                        || !host.hasEscrowedSecret
+                        || host.enrolledCount == 0
+                        || !host.cameraAuthorized
+                        || host.controlPermissionNotice != nil
+                    if !canUnlockOnNextLock {
+                        try check(
+                            explicitlySignaled,
+                            "D6 VIOLATION on \(label): silently unavailable for running=\(agentRunning) readiness=\(readiness) escrowErr=\(String(describing: escrowErr))"
+                        )
+                    } else {
+                        try check(
+                            host.activationNotice == nil && host.hasEscrowedSecret && host.enrolledCount == 1,
+                            "D6 VIOLATION on \(label): spurious activation warning when fully ready"
+                        )
+                    }
+                    if !agentRunning {
+                        try check(
+                            !host.hasEscrowedSecret && !host.isLockedOut && host.activationNotice == .agentStopped,
+                            "D6 VIOLATION on \(label): stopped agent must not show stale escrow/lockout and must show .agentStopped"
+                        )
+                    }
+                }
+                try check(
+                    hostA.activationNotice == hostB.activationNotice,
+                    "D6 host parity violation: prefPane=\(String(describing: hostA.activationNotice)) vs settingsApp=\(String(describing: hostB.activationNotice))"
+                )
+                checkedCases += 1
+            }
+        }
+    }
+    print("[PASS] D6: Post-update activation visibility invariant verified across \(checkedCases) state combinations on both Settings hosts (0 silent-unavailable states).")
+
+    // D7: macOS 27.3 permission morphology & guidance parity across both Settings hosts.
+    let morphologyCases: [(LockScreenControlAccess, Bool, String?, String)] = [
+        (LockScreenControlAccess(scope: .allApplications, accessibilityTrusted: true, lockScreenTargetTrusted: nil, postEventAccess: true),
+         true, nil, "protectionOverride.guidance"),
+        (LockScreenControlAccess(scope: .allApplications, accessibilityTrusted: true, lockScreenTargetTrusted: nil, postEventAccess: false),
+         false, "protectionOverride.postingDenied", "protectionOverride.guidance"),
+        (LockScreenControlAccess(scope: .allApplications, accessibilityTrusted: false, lockScreenTargetTrusted: nil, postEventAccess: true),
+         false, "protectionOverride.unverified", "protectionOverride.guidance"),
+        (LockScreenControlAccess(scope: .limitedApplications, accessibilityTrusted: true, lockScreenTargetTrusted: true, postEventAccess: true),
+         false, "protectionOverride.limited", "protectionOverride.limitedAskFirstUnverifiable"),
+        (LockScreenControlAccess(scope: .limitedApplications, accessibilityTrusted: true, lockScreenTargetTrusted: false, postEventAccess: true),
+         false, "protectionOverride.limited", "protectionOverride.guidance"),
+        (LockScreenControlAccess(scope: .limitedApplications, accessibilityTrusted: true, lockScreenTargetTrusted: true, postEventAccess: false),
+         false, "protectionOverride.postingDenied", "protectionOverride.guidance"),
+        (LockScreenControlAccess(scope: .noCurrentAccess, accessibilityTrusted: false, lockScreenTargetTrusted: false, postEventAccess: false),
+         false, "protectionOverride.noAccess", "protectionOverride.guidance"),
+        (LockScreenControlAccess(scope: .undetermined, accessibilityTrusted: false, lockScreenTargetTrusted: nil, postEventAccess: true),
+         false, "protectionOverride.unverified", "protectionOverride.guidance"),
+        (LockScreenControlAccess(scope: .legacyAccessibility, accessibilityTrusted: true, lockScreenTargetTrusted: nil, postEventAccess: nil),
+         true, nil, "protectionOverride.guidance"),
+        (LockScreenControlAccess(scope: .legacyAccessibility, accessibilityTrusted: false, lockScreenTargetTrusted: nil, postEventAccess: nil),
+         false, "protectionOverride.noAccess", "protectionOverride.guidance"),
+    ]
+    for (access, expectedTrusted, expectedNoticeKey, expectedGuidanceKey) in morphologyCases {
+        let snap = RecognizeMeAgentStatusSnapshot(
+            appVersion: "1.7.1 (202612130001)",
+            agentPID: livePID,
+            isAgentRunning: true,
+            agentEnabled: true,
+            phase: "standbyUnlocked",
+            cameraState: "authorized",
+            cameraAuthorized: true,
+            accessibilityTrusted: true, // even if stale wire bool is true, protectionOverride must gate it fail-closed!
+            protectionOverride: access,
+            loginItemState: "enabled",
+            enrolledUserCount: 1,
+            enrolledFaces: [EnrolledFaceSlotSnapshot(userID: faceID, role: .primary, createdAtISO8601: "2026-12-13T00:00:00Z")],
+            hasEscrowedSecret: true,
+            readinessState: "ready",
+            startupPolicyState: "ready"
+        )
+        _ = RecognizeMeSettingsStore.saveStatusSnapshot(snap, to: statusURL, notify: true, notificationObject: notifObject)
+        let expectedNotice = expectedNoticeKey.map { L10n.string($0) }
+        let expectedGuidance = L10n.string(expectedGuidanceKey)
+        let matched = waitForCondition(timeout: 2.0) {
+            [hostA, hostB].allSatisfy {
+                $0.residentControlAccess == access
+                    && $0.accessibilityTrusted == expectedTrusted
+                    && $0.controlPermissionNotice == expectedNotice
+                    && $0.controlPermissionGuidance == expectedGuidance
+            }
+        }
+        try check(matched, "D7 mismatch for morphology \(access.morphology) (\(access))")
+    }
+    print("[PASS] D7: macOS 27.3 permission morphology, Ask-First guidance, and fail-closed gating verified across \(morphologyCases.count) cases on both Settings hosts.")
+
+    // D8: Dual-host settings read/write parity, lastSeenAppVersion preservation, O_NOFOLLOW status read,
+    // and prerelease channel corruption fail-closed property tests.
+    let upgradedSettings = RecognizeMeSettings(
+        agentEnabled: true,
+        maxFailedAttempts: 7,
+        idleTimeoutSeconds: 180,
+        reauthTimeoutSeconds: 1800,
+        receivePrereleaseUpdates: true,
+        lastSeenAppVersion: "1.8.0 (202612140001)"
+    )
+    try check(
+        RecognizeMeSettingsStore.saveSettings(upgradedSettings, to: settingsURL, notify: false),
+        "D8 failed to seed upgraded settings.json"
+    )
+    // Mutate an unrelated toggle on Host A BEFORE it has polled the disk update -> MUST preserve BOTH
+    // `receivePrereleaseUpdates == true` AND `lastSeenAppVersion == "1.8.0 (202612140001)"`!
+    hostA.setEdgeLightEnabled(false)
+    let preservedDiskMetadata = waitForCondition(timeout: 2.0) {
+        let onDisk = RecognizeMeSettingsStore.loadSettings(from: settingsURL, stripLegacyFields: false)
+        return onDisk.edgeLightEnabled == false
+            && onDisk.receivePrereleaseUpdates == true
+            && onDisk.lastSeenAppVersion == "1.8.0 (202612140001)"
+            && hostB.settings.edgeLightEnabled == false
+            && hostB.settings.lastSeenAppVersion == "1.8.0 (202612140001)"
+    }
+    try check(preservedDiskMetadata, "D8 VIOLATION: Settings UI write clobbered on-disk lastSeenAppVersion or receivePrereleaseUpdates")
+
+    // Status snapshot loader MUST reject symlinks and oversized payloads (O_NOFOLLOW + 256 KB bound).
+    let symlinkStatusURL = tempDir.appendingPathComponent("symlink-status.json")
+    try? FileManager.default.removeItem(at: symlinkStatusURL)
+    try FileManager.default.createSymbolicLink(at: symlinkStatusURL, withDestinationURL: statusURL)
+    try check(
+        RecognizeMeSettingsStore.loadStatusSnapshot(from: symlinkStatusURL) == nil,
+        "D8 VIOLATION: loadStatusSnapshot followed symlink"
+    )
+    let oversizedStatusURL = tempDir.appendingPathComponent("oversized-status.json")
+    try Data(repeating: 0x20, count: 300 * 1024).write(to: oversizedStatusURL)
+    try check(
+        RecognizeMeSettingsStore.loadStatusSnapshot(from: oversizedStatusURL) == nil,
+        "D8 VIOLATION: loadStatusSnapshot accepted oversized (>256 KB) file"
+    )
+
+    // Prerelease channel key fail-closed property matrix (missing / corrupt / wrong types / symlink => false).
+    let corruptPayloads: [String] = [
+        "",
+        "{",
+        "{}",
+        "{\"receivePrereleaseUpdates\": null}",
+        "{\"receivePrereleaseUpdates\": \"true\"}",
+        "{\"receivePrereleaseUpdates\": 1}",
+        "{\"receivePrereleaseUpdates\": [true]}",
+        "{\"receivePrereleaseUpdates\": {\"enabled\": true}}",
+        "not json at all",
+    ]
+    let prereleaseProbeURL = tempDir.appendingPathComponent("prerelease-probe.json")
+    try check(
+        !RecognizeMeSettingsStore.loadReceivePrereleaseUpdates(from: prereleaseProbeURL),
+        "D8 VIOLATION: missing settings.json must return false for receivePrereleaseUpdates"
+    )
+    for payload in corruptPayloads {
+        try Data(payload.utf8).write(to: prereleaseProbeURL, options: .atomic)
+        try check(
+            !RecognizeMeSettingsStore.loadReceivePrereleaseUpdates(from: prereleaseProbeURL),
+            "D8 VIOLATION: corrupt/non-bool prerelease payload must fail closed to false: \(payload)"
+        )
+    }
+    let validTrueURL = tempDir.appendingPathComponent("prerelease-true.json")
+    try Data("{\"receivePrereleaseUpdates\": true}".utf8).write(to: validTrueURL)
+    let symlinkPrereleaseURL = tempDir.appendingPathComponent("prerelease-symlink.json")
+    try FileManager.default.createSymbolicLink(at: symlinkPrereleaseURL, withDestinationURL: validTrueURL)
+    try check(
+        !RecognizeMeSettingsStore.loadReceivePrereleaseUpdates(from: symlinkPrereleaseURL),
+        "D8 VIOLATION: symlinked settings.json must fail closed to false"
+    )
+
+    // Boundary/out-of-range sanitization parity across Host A & Host B.
+    let boundarySettings: [(maxFail: Int, idle: TimeInterval, reauth: TimeInterval)] = [
+        (-5, 5, -100),
+        (0, 30, 0),
+        (1, 90, 60),
+        (5, 120, 2700),
+        (10, 210, 14400),
+        (99, 9999, 999999),
+    ]
+    for (idx, b) in boundarySettings.enumerated() {
+        let raw = "{\"maxFailedAttempts\":\(b.maxFail),\"idleTimeoutSeconds\":\(b.idle),\"reauthTimeoutSeconds\":\(b.reauth),\"agentEnabled\":true,\"edgeLightEnabled\":\(idx % 2 == 0)}"
+        try Data(raw.utf8).write(to: settingsURL, options: .atomic)
+        RecognizeMeIPC.postSettingsDidChange(object: notifObject)
+        let expected = RecognizeMeSettingsStore.loadSettings(from: settingsURL, stripLegacyFields: false)
+        let converged = waitForCondition(timeout: 2.0) {
+            hostA.settings.isContentEquivalent(to: expected)
+                && hostB.settings.isContentEquivalent(to: expected)
+        }
+        try check(converged, "D8 hosts diverged on boundary case \(b)")
+        try check(
+            hostA.maxFailedAttemptsSetting == hostB.maxFailedAttemptsSetting
+                && hostA.idleTimeoutBucket == hostB.idleTimeoutBucket
+                && hostA.reauthTimeoutBucket == hostB.reauthTimeoutBucket,
+            "D8 picker parity diverged on boundary case \(b)"
+        )
+    }
+    print("[PASS] D8: Dual-host settings read/write parity, lastSeenAppVersion preservation, O_NOFOLLOW status read, and \(corruptPayloads.count + 2) prerelease fail-closed cases verified.")
 }
 
 /// Exercise the actual principal class and SwiftUI form through offscreen AppKit hosting.

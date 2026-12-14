@@ -30,31 +30,6 @@ import Foundation
 import QuartzCore
 import SwiftUI
 
-/// Public presentation-layer contract for downstream pipeline & test-driver integration.
-@MainActor
-protocol LockScreenIslandPresenting: AnyObject {
-    var state: LockScreenIslandState { get }
-    var isVisibleOnLockScreen: Bool { get }
-
-    func start()
-    func stop()
-
-    /// Presents the island for an active lock session (3-stage lock choreography).
-    func presentForLockScreen()
-    /// Presents the island already in locked terminal state `253x32` on frame 1 (wake while locked).
-    func presentAlreadyLockedForWake()
-    /// Dismisses the island cleanly when the screen unlocks (3-stage unlock choreography, continuous on interrupts).
-    func dismissForUnlock()
-    /// Direct state transition for test-driver or pipeline control.
-    func transition(to newState: LockScreenIslandState)
-    /// Triggers RecognizeMe's right-wing biometric failure shake (pill container stays steady at 253x32).
-    func triggerFailure(autoEnterCarousel: Bool)
-    /// Triggers success (checkmark + open padlock + unlock choreography).
-    func triggerSuccess(autoRetractAfter delay: TimeInterval)
-    /// Transitions the right wing to Touch ID fingerprint only while keeping the 253x32 lock pill visible on the Notch.
-    func yieldToPasscode()
-}
-
 /// Configuration for `LockScreenIslandController`.
 nonisolated struct LockScreenIslandConfiguration: Equatable, Sendable {
     /// CGS space absolute level (`401` in production, strictly above level-400 overlays; `0` supported for desktop diagnostics).
@@ -92,7 +67,7 @@ private final class DisplayLinkProxy: NSObject {
 }
 
 @MainActor
-final class LockScreenIslandController: LockScreenIslandPresenting {
+final class LockScreenIslandController {
     let configuration: LockScreenIslandConfiguration
     let spaceManager: LockScreenSpaceManager
     let panelController: LockScreenIslandPanelController
@@ -310,29 +285,15 @@ final class LockScreenIslandController: LockScreenIslandPresenting {
         geometryWaitTask?.cancel()
         geometryWaitTask = nil
 
-        var validated = LockScreenIslandMetrics.resolveValidated(for: nil)
-        var attempts = 0
-        while validated == nil && attempts < maxWaitFrames {
-            attempts += 1
-            try? await Task.sleep(for: .milliseconds(16))
-            guard !Task.isCancelled else { return false }
-            validated = LockScreenIslandMetrics.resolveValidated(for: nil)
-        }
-        guard let finalMetrics = validated else {
+        guard let finalMetrics = await awaitValidatedMetrics(maxWaitFrames: maxWaitFrames) else {
             return false
         }
 
         beginLockChoreography(targetState: targetState, validatedMetrics: finalMetrics, eventMediaTime: lockEventTime)
 
-        // Wait until the instantaneous LockPanel appearance offset (+60 ms from rest / +25 ms from expanded)
+        // Wait until the instantaneous LockPanel appearance offset (+60 ms from rest)
         // so `panelController.show(...)` mounts onto CGS space 401 and fail-closed verification succeeds.
-        let panelDelayMs: Double
-        if case .lockFromExpanded = animationEngine.mode {
-            panelDelayMs = AlcoveLockTiming.lockFromExpandedPanelAppearMs
-        } else {
-            panelDelayMs = AlcoveLockTiming.lockFromRestPanelAppearMs
-        }
-        let targetRevealMs = lockEventMs + panelDelayMs
+        let targetRevealMs = lockEventMs + AlcoveLockTiming.lockFromRestPanelAppearMs
         let remainingMs = targetRevealMs - Self.nowMs()
         if remainingMs > 1.0 && !panelController.isVisible {
             try? await Task.sleep(for: .milliseconds(Int(ceil(remainingMs))))
@@ -350,16 +311,8 @@ final class LockScreenIslandController: LockScreenIslandPresenting {
 
     func presentAlreadyLockedForWake(targetState: LockScreenIslandState) {
         guard let resolved = LockScreenIslandMetrics.resolveValidated(for: nil) else {
-            geometryWaitTask?.cancel()
-            geometryWaitTask = Task { @MainActor [weak self] in
-                for _ in 0..<15 {
-                    try? await Task.sleep(for: .milliseconds(16))
-                    guard !Task.isCancelled, let self else { return }
-                    if let ready = LockScreenIslandMetrics.resolveValidated(for: nil) {
-                        self.commitAlreadyLockedTerminalFrame(metrics: ready, targetState: targetState)
-                        return
-                    }
-                }
+            scheduleValidatedMetricsRetry { controller, ready in
+                controller.commitAlreadyLockedTerminalFrame(metrics: ready, targetState: targetState)
             }
             return
         }
@@ -374,19 +327,35 @@ final class LockScreenIslandController: LockScreenIslandPresenting {
         geometryWaitTask?.cancel()
         geometryWaitTask = nil
 
-        var validated = LockScreenIslandMetrics.resolveValidated(for: nil)
-        var attempts = 0
-        while validated == nil && attempts < maxWaitFrames {
-            attempts += 1
-            try? await Task.sleep(for: .milliseconds(16))
-            guard !Task.isCancelled else { return false }
-            validated = LockScreenIslandMetrics.resolveValidated(for: nil)
-        }
-        guard let finalMetrics = validated else {
+        guard let finalMetrics = await awaitValidatedMetrics(maxWaitFrames: maxWaitFrames) else {
             return false
         }
         commitAlreadyLockedTerminalFrame(metrics: finalMetrics, targetState: targetState)
         return isVisibleOnLockScreen
+    }
+
+    private func awaitValidatedMetrics(maxWaitFrames: Int = 15) async -> LockScreenIslandMetrics? {
+        if let immediate = LockScreenIslandMetrics.resolveValidated(for: nil) {
+            return immediate
+        }
+        for _ in 0..<maxWaitFrames {
+            try? await Task.sleep(for: .milliseconds(16))
+            guard !Task.isCancelled else { return nil }
+            if let ready = LockScreenIslandMetrics.resolveValidated(for: nil) {
+                return ready
+            }
+        }
+        return nil
+    }
+
+    private func scheduleValidatedMetricsRetry(
+        _ onReady: @escaping @MainActor (LockScreenIslandController, LockScreenIslandMetrics) -> Void
+    ) {
+        geometryWaitTask?.cancel()
+        geometryWaitTask = Task { @MainActor [weak self] in
+            guard let self, let ready = await self.awaitValidatedMetrics() else { return }
+            onReady(self, ready)
+        }
     }
 
     private func commitAlreadyLockedTerminalFrame(
@@ -416,14 +385,13 @@ final class LockScreenIslandController: LockScreenIslandPresenting {
         let nowMs = Self.nowMs()
         animationEngine.snapToLockedRest(atMs: nowMs)
         let terminalFrame = animationEngine.evaluate(atMs: nowMs, metrics: resolved)
-        viewModel.useExpandedPanelFrame = false
         viewModel.applyAnimationFrame(terminalFrame)
         lastEvaluatedFrame = terminalFrame
         if viewModel.state == .hidden || viewModel.state != targetState {
             setViewModelState(targetState)
         }
 
-        guard ensurePanelsMounted(validatedMetrics: resolved, useExpandedFrame: false) else {
+        guard ensurePanelsMounted(validatedMetrics: resolved) else {
             setViewModelState(.hidden)
             viewModel.snapToCollapsed()
             return
@@ -455,9 +423,9 @@ final class LockScreenIslandController: LockScreenIslandPresenting {
 
         let hasPendingLock: Bool
         switch animationEngine.mode {
-        case .horizontalLockUnlock, .lockFromExpanded, .interruptLockDuringExpand:
+        case .horizontalLockUnlock:
             hasPendingLock = true
-        case .settled, .expanding:
+        case .settled:
             hasPendingLock = false
         }
 
@@ -610,11 +578,7 @@ final class LockScreenIslandController: LockScreenIslandPresenting {
         switch animationEngine.mode {
         case .horizontalLockUnlock(_, let lStart, let uStart):
             return lStart != nil && uStart == nil
-        case .lockFromExpanded(_, let uStart):
-            return uStart == nil
-        case .interruptLockDuringExpand(_, _, _, _, _, let uStart):
-            return uStart == nil
-        case .settled, .expanding:
+        case .settled:
             return false
         }
     }
@@ -751,21 +715,13 @@ final class LockScreenIslandController: LockScreenIslandPresenting {
         soundFeedback.preloadIfNeeded()
 
         guard let resolved = validatedMetrics ?? LockScreenIslandMetrics.resolveValidated(for: nil) else {
-            // First-frame discipline: NEVER mount a drifting placeholder frame. Defer 1 frame until validated.
-            geometryWaitTask?.cancel()
-            geometryWaitTask = Task { @MainActor [weak self] in
-                for _ in 0..<15 {
-                    try? await Task.sleep(for: .milliseconds(16))
-                    guard !Task.isCancelled, let self else { return }
-                    if let ready = LockScreenIslandMetrics.resolveValidated(for: nil) {
-                        self.beginLockChoreography(
-                            targetState: targetState,
-                            validatedMetrics: ready,
-                            eventMediaTime: eventMediaTime
-                        )
-                        return
-                    }
-                }
+            // First-frame discipline: NEVER mount a drifting placeholder frame. Defer until validated.
+            scheduleValidatedMetricsRetry { controller, ready in
+                controller.beginLockChoreography(
+                    targetState: targetState,
+                    validatedMetrics: ready,
+                    eventMediaTime: eventMediaTime
+                )
             }
             return
         }
@@ -788,18 +744,16 @@ final class LockScreenIslandController: LockScreenIslandPresenting {
             let nowMs = Self.nowMs()
             animationEngine.snapToLockedRest(atMs: nowMs)
             let frame = animationEngine.evaluate(atMs: nowMs, metrics: resolved)
-            viewModel.useExpandedPanelFrame = false
             viewModel.applyAnimationFrame(frame)
             lastEvaluatedFrame = frame
-            _ = ensurePanelsMounted(validatedMetrics: resolved, useExpandedFrame: false)
+            _ = ensurePanelsMounted(validatedMetrics: resolved)
         }
         setViewModelState(activeState)
     }
 
     @discardableResult
     private func ensurePanelsMounted(
-        validatedMetrics: LockScreenIslandMetrics? = nil,
-        useExpandedFrame: Bool = false
+        validatedMetrics: LockScreenIslandMetrics? = nil
     ) -> Bool {
         guard let resolved = validatedMetrics ?? LockScreenIslandMetrics.resolveValidated(for: nil) else {
             return false
@@ -809,10 +763,8 @@ final class LockScreenIslandController: LockScreenIslandPresenting {
                 lastSpaceAudit = spaceManager.prepareSpace()
             }
             viewModel.metrics = resolved
-            viewModel.useExpandedPanelFrame = useExpandedFrame
             let diag = panelController.show(
                 metrics: resolved,
-                useExpandedFrame: useExpandedFrame,
                 backdrop: { [viewModel] in
                     LockScreenIslandBackdropView(model: viewModel)
                 },
@@ -824,9 +776,6 @@ final class LockScreenIslandController: LockScreenIslandPresenting {
             if diag == nil && configuration.attachToCGSSpace {
                 return false
             }
-        } else {
-            viewModel.useExpandedPanelFrame = useExpandedFrame
-            panelController.setExpandedFrameEnabled(useExpandedFrame)
         }
         return true
     }
@@ -872,18 +821,12 @@ final class LockScreenIslandController: LockScreenIslandPresenting {
         let frame = animationEngine.evaluate(atMs: nowMs, metrics: metrics)
         lastEvaluatedFrame = frame
 
-        let needsExpandedFrame = (frame.expandProgress > 0.005 || frame.expandedContentMounted)
-        if viewModel.useExpandedPanelFrame != needsExpandedFrame {
-            viewModel.useExpandedPanelFrame = needsExpandedFrame
-            panelController.setExpandedFrameEnabled(needsExpandedFrame)
-        }
-
         // Apply frame values before any panel reveal so frame 1 renders exact coordinates & opacities.
         viewModel.applyAnimationFrame(frame)
 
-        // Instantaneous LockPanel mount (+60 ms from rest / +25 ms from expanded):
+        // Instantaneous LockPanel mount (+60 ms from rest):
         if frame.lockPanelVisible && !panelController.isVisible {
-            _ = ensurePanelsMounted(validatedMetrics: metrics, useExpandedFrame: needsExpandedFrame)
+            _ = ensurePanelsMounted(validatedMetrics: metrics)
         }
 
         // Refresh WindowServer standard window shadow only on meaningful silhouette deltas

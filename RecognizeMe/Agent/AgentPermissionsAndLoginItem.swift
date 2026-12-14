@@ -73,26 +73,39 @@ final class AgentSystemPermissions {
     private(set) var isRequestingCameraAccess: Bool = false
 
     @ObservationIgnored private var activeCameraRequestTask: Task<Bool, Never>?
+    @ObservationIgnored private var activeLoginItemRefreshTask: Task<AgentLoginItemState, Never>?
 
     init() {
         refresh()
+    }
+
+    private func fetchLoginItemStateCoalesced() async -> AgentLoginItemState {
+        if let existing = activeLoginItemRefreshTask {
+            return await existing.value
+        }
+        let task = Task.detached(priority: .utility) {
+            AgentSystemPermissions.currentLoginItemState()
+        }
+        activeLoginItemRefreshTask = task
+        let result = await task.value
+        if activeLoginItemRefreshTask == task {
+            activeLoginItemRefreshTask = nil
+        }
+        return result
     }
 
     func refresh() {
         cameraState = Self.currentCameraAuthorization()
         refreshControlAccess()
         Task { @MainActor [weak self] in
-            let loginState = await Task.detached(priority: .utility) {
-                AgentSystemPermissions.currentLoginItemState()
-            }.value
-            self?.loginItemState = loginState
+            guard let self else { return }
+            let loginState = await self.fetchLoginItemStateCoalesced()
+            self.loginItemState = loginState
         }
     }
 
     func refreshAsync() async {
-        let loginState = await Task.detached(priority: .utility) {
-            AgentSystemPermissions.currentLoginItemState()
-        }.value
+        let loginState = await fetchLoginItemStateCoalesced()
         cameraState = Self.currentCameraAuthorization()
         refreshControlAccess()
         loginItemState = loginState
@@ -130,19 +143,55 @@ final class AgentSystemPermissions {
         return (key, all)
     }()
 
+    /// Pure deterministic permission morphology classifier shared by production runtime and exhaustive
+    /// property tests across both macOS < 27.3 Accessibility and macOS 27.3+ Protection Override.
+    nonisolated static func evaluateControlAccess(
+        isMacOS27_3OrNewer: Bool,
+        allApplicationsTrusted: Bool?,
+        legacyProcessTrusted: Bool,
+        lockScreenTargetTrusted: Bool?,
+        postEventAccess: Bool?
+    ) -> LockScreenControlAccess {
+        guard isMacOS27_3OrNewer else {
+            return LockScreenControlAccess(
+                scope: .legacyAccessibility,
+                accessibilityTrusted: legacyProcessTrusted,
+                lockScreenTargetTrusted: nil,
+                postEventAccess: nil
+            )
+        }
+        let trusted = allApplicationsTrusted == true || legacyProcessTrusted
+        let scopedTarget: Bool? = allApplicationsTrusted == true ? nil : lockScreenTargetTrusted
+        return LockScreenControlAccess(
+            scope: .init(
+                allApplicationsTrusted: allApplicationsTrusted,
+                anyApplicationTrusted: trusted || scopedTarget == true
+            ),
+            accessibilityTrusted: trusted,
+            lockScreenTargetTrusted: scopedTarget,
+            postEventAccess: postEventAccess
+        )
+    }
+
     nonisolated static func currentControlAccess() -> LockScreenControlAccess {
         guard #available(macOS 27.3, *) else {
-            return LockScreenControlAccess(scope: .legacyAccessibility, accessibilityTrusted: AXIsProcessTrusted(),
-                                           lockScreenTargetTrusted: nil, postEventAccess: nil)
+            return evaluateControlAccess(
+                isMacOS27_3OrNewer: false,
+                allApplicationsTrusted: nil,
+                legacyProcessTrusted: AXIsProcessTrusted(),
+                lockScreenTargetTrusted: nil,
+                postEventAccess: nil
+            )
         }
         let all = scopedAXOptions.map { AXIsProcessTrustedWithOptions([$0.key: $0.all] as CFDictionary) }
-        let trusted = all == true || AXIsProcessTrusted()
+        let legacyTrusted = all == true || AXIsProcessTrusted()
         let targetTrusted: Bool? = all == true ? nil : scopedAXOptions.map {
             AXIsProcessTrustedWithOptions([$0.key: "com.apple.loginwindow"] as CFDictionary)
         }
-        return LockScreenControlAccess(
-            scope: .init(allApplicationsTrusted: all, anyApplicationTrusted: trusted || targetTrusted == true),
-            accessibilityTrusted: trusted,
+        return evaluateControlAccess(
+            isMacOS27_3OrNewer: true,
+            allApplicationsTrusted: all,
+            legacyProcessTrusted: legacyTrusted,
             lockScreenTargetTrusted: targetTrusted,
             postEventAccess: CGPreflightPostEventAccess()
         )
@@ -193,11 +242,14 @@ final class AgentSystemPermissions {
         return await task.value
     }
 
-    /// Prompts macOS to register this app in System Settings > Privacy & Security > Accessibility.
+    /// Prompts macOS to register this app in System Settings > Privacy & Security > Accessibility
+    /// (requesting full all-applications override scope on macOS 27.3+).
     func requestAccessibilityPrompt() {
-        let promptKey = "AXTrustedCheckOptionPrompt" as CFString
-        let options = [promptKey: kCFBooleanTrue as Any] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
+        var options: [String: Any] = ["AXTrustedCheckOptionPrompt": kCFBooleanTrue as Any]
+        if #available(macOS 27.3, *), let scoped = Self.scopedAXOptions {
+            options[scoped.key] = scoped.all
+        }
+        _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
         refresh()
     }
 

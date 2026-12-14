@@ -42,6 +42,7 @@ RELEASE_NOTES_MD=""
 PREVIOUS_APPCAST=""
 MAX_ITEMS="10"
 OUTPUT_PATH=""
+METADATA_JSON_PATH=""
 ED_KEY_FILE=""
 EXPECTED_PUBLIC_KEY=""
 SPARKLE_BIN_DIR=""
@@ -106,6 +107,11 @@ while [ $# -gt 0 ]; do
         --output)
             [ $# -ge 2 ] || { echo "ERROR: --output requires a value." >&2; exit 2; }
             OUTPUT_PATH="$2"
+            shift 2
+            ;;
+        --metadata-json)
+            [ $# -ge 2 ] || { echo "ERROR: --metadata-json requires a value." >&2; exit 2; }
+            METADATA_JSON_PATH="$2"
             shift 2
             ;;
         --ed-key-file)
@@ -259,7 +265,11 @@ SWIFT_CHECK
         DERIVED_PUB_KEY="$("$GENERATE_KEYS" -p | tr -d '[:space:]')"
     fi
 
-    if [ -n "$DERIVED_PUB_KEY" ] && [ "$DERIVED_PUB_KEY" != "$EXPECTED_PUBLIC_KEY" ]; then
+    if [ -z "$DERIVED_PUB_KEY" ]; then
+        echo "ERROR: Could not derive Sparkle EdDSA public key to verify against --expected-public-key (fail-closed)." >&2
+        exit 1
+    fi
+    if [ "$DERIVED_PUB_KEY" != "$EXPECTED_PUBLIC_KEY" ]; then
         echo "ERROR: Sparkle EdDSA signing key mismatch! Private key public value '$DERIVED_PUB_KEY' != SUPublicEDKey '$EXPECTED_PUBLIC_KEY'." >&2
         exit 1
     fi
@@ -273,10 +283,7 @@ fi
 
 echo "==> Signing PKG with Sparkle EdDSA: $(basename "$PKG_PATH")"
 PKG_ED_SIGNATURE="$("$SIGN_UPDATE" ${SIGN_KEY_ARGS[@]+"${SIGN_KEY_ARGS[@]}"} -p "$PKG_PATH" | tr -d '[:space:]')"
-if [ -z "$PKG_ED_SIGNATURE" ]; then
-    echo "ERROR: sign_update produced an empty signature for $PKG_PATH" >&2
-    exit 1
-fi
+PYTHONPATH="$(cd "$(dirname "$0")" && pwd)" python3 -B "$(cd "$(dirname "$0")" && pwd)/sparkle_history.py" validate-signature "$PKG_ED_SIGNATURE" >/dev/null
 
 "$SIGN_UPDATE" ${SIGN_KEY_ARGS[@]+"${SIGN_KEY_ARGS[@]}"} --verify "$PKG_PATH" "$PKG_ED_SIGNATURE"
 PKG_LENGTH="$(stat -f '%z' "$PKG_PATH")"
@@ -303,7 +310,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from sparkle_history import SPARKLE_NS, item_value, previous_items
+from sparkle_history import SPARKLE_NS, item_value, previous_items, validate_ed25519_signature
 
 (
     output_xml,
@@ -525,19 +532,19 @@ except ET.ParseError as exc:
     raise SystemExit(f"ERROR: generated appcast is not well-formed XML: {exc}")
 
 feed_items = feed_root.findall("./channel/item")
-feed_versions = [
-    (item.findtext(f"{{{SPARKLE_NS}}}version") or "").strip() for item in feed_items
-]
+feed_versions = [item_value(item, "version") for item in feed_items]
 duplicates = sorted({v for v in feed_versions if feed_versions.count(v) > 1})
 if duplicates:
     raise SystemExit(
         f"ERROR: generated appcast contains duplicate sparkle:version entries: {duplicates}"
     )
 
+validate_ed25519_signature(pkg_sig)
+
 target_items = [
     item
     for item in feed_items
-    if (item.findtext(f"{{{SPARKLE_NS}}}version") or "").strip() == build_version
+    if item_value(item, "version") == build_version
 ]
 if len(target_items) != 1:
     raise SystemExit(
@@ -564,6 +571,27 @@ echo "==> Signing appcast.xml with Sparkle EdDSA (SURequireSignedFeed=YES)..."
 "$SIGN_UPDATE" ${SIGN_KEY_ARGS[@]+"${SIGN_KEY_ARGS[@]}"} --verify "$STAGED_XML"
 
 mv -f "$STAGED_XML" "$OUTPUT_PATH"
+
+if [ -n "$METADATA_JSON_PATH" ]; then
+    mkdir -p "$(dirname "$METADATA_JSON_PATH")"
+    STAGED_META="$TEMP_DIR/appcast-metadata.json"
+    PYTHONPATH="$(cd "$(dirname "$0")" && pwd)" python3 -B - "$STAGED_META" "$OUTPUT_PATH" "$PKG_LENGTH" "$PKG_ED_SIGNATURE" <<'PYMETA'
+import json, sys
+from pathlib import Path
+from sparkle_history import validate_ed25519_signature
+
+meta_path, appcast_path, pkg_len_str, ed_sig = sys.argv[1:]
+validate_ed25519_signature(ed_sig)
+pkg_len = int(pkg_len_str)
+if pkg_len <= 0:
+    raise SystemExit(f"ERROR: non-positive pkg_length: {pkg_len}")
+Path(meta_path).write_text(
+    json.dumps({"appcast_path": appcast_path, "pkg_length": pkg_len, "ed_signature": ed_sig}, indent=2) + "\n",
+    encoding="utf-8",
+)
+PYMETA
+    mv -f "$STAGED_META" "$METADATA_JSON_PATH"
+fi
 
 echo "SPARKLE_APPCAST_OK"
 echo "  APPCAST_PATH=$OUTPUT_PATH"

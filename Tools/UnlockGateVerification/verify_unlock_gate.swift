@@ -4481,6 +4481,204 @@ private struct UnlockGateVerificationRunner {
               ["lockout_engaged", "reset_attempted", "result=reset.password", "result=reset.startup",
                "result=reset.keychain", "lockout_write_failed", "vault_load_failed", "vault_load_recovered",
                "result=ok"].allSatisfy(events.contains) && !events.contains(userID.uuidString))
+
+        // T37: Post-update activation property test — transient startup Vault/Keychain storage faults
+        // recover automatically via `syncState(retryUnavailable: true)` without requiring manual unlock;
+        // missing calibrator reports `.disabled` (never silently `.ready`); and an exiting old PID
+        // never clobbers a newer live PID's `agent-status.json`.
+        do {
+            for transientVaultFault in [false, true] {
+                for transientLockoutFault in [false, true] {
+                    let t37VaultDir = dir.appendingPathComponent("t37-\(UUID().uuidString)")
+                    let t37Keys = InMemoryTestKeyStore()
+                    let t37Vault = TemplateVault(vaultDirectoryURL: t37VaultDir, keyStore: t37Keys)
+                    let t37Backend = InMemoryKeychainBackend()
+                    let t37Escrow = EscrowSecretVault(keychainBackend: t37Backend)
+                    let t37Lockout = KeychainLockoutStateStore(backend: t37Backend)
+                    let sample = EnrollmentFeatureSample(
+                        direction: .center,
+                        embedding: [Float](repeating: 0.5, count: FacePrintOutput.embeddingDimension),
+                        rawQualityScore: 1.0, captureQuality: 1.0, detectionConfidence: 1.0
+                    )
+                    let seedAdj = UnlockAdjudicator(
+                        templateVault: t37Vault,
+                        escrowVault: t37Escrow,
+                        calibrator: calibrator,
+                        lockoutStore: t37Lockout
+                    )
+                    _ = try await seedAdj.registerEnrolledTemplate(
+                        userID: userID, samples: [sample], providerID: "t37", usedFewerAngles: true
+                    )
+                    try t37Escrow.storeSecret(Data("secret".utf8))
+
+                    let staticURL = t37Vault.staticTemplateFileURL(for: userID)
+                    let originalStatic = try Data(contentsOf: staticURL)
+                    if transientVaultFault {
+                        try Data([0]).write(to: staticURL, options: .atomic)
+                    }
+                    if transientLockoutFault {
+                        t37Backend.failDPLoad = true
+                    }
+
+                    let adj = UnlockAdjudicator(
+                        templateVault: t37Vault,
+                        escrowVault: t37Escrow,
+                        calibrator: calibrator,
+                        lockoutStore: t37Lockout
+                    )
+                    await adj.updateRuntimePolicy(
+                        maxConsecutiveFailures: 5,
+                        templateEvolutionEnabled: false,
+                        reauthTimeoutSeconds: 0
+                    )
+                    let initialSummary = await adj.readinessSummary()
+                    let initialExpectedReady = !transientVaultFault && !transientLockoutFault
+                    let initialOK = (initialSummary.readinessState == .ready(enrolledUserCount: 1)) == initialExpectedReady
+
+                    // Clear transient post-update faults before next lock onset.
+                    if transientVaultFault {
+                        try originalStatic.write(to: staticURL, options: .atomic)
+                    }
+                    t37Backend.failDPLoad = false
+
+                    let recovered = await adj.syncState(retryUnavailable: true)
+                    check("T37 post-update transient fault recovery vault=\(transientVaultFault) lockout=\(transientLockoutFault)",
+                          initialOK && recovered == .ready(enrolledUserCount: 1))
+                }
+            }
+
+            // Missing calibrator MUST report `.disabled` (never `.ready`).
+            let noCalAdj = UnlockAdjudicator(
+                templateVault: templateVault,
+                escrowVault: escrowVault,
+                calibrator: nil,
+                lockoutStore: store
+            )
+            await noCalAdj.updateRuntimePolicy(maxConsecutiveFailures: 5, templateEvolutionEnabled: false, reauthTimeoutSeconds: 0)
+            let disabledState = await noCalAdj.syncState()
+            check("T37b missing calibrator reports explicit .disabled state", disabledState == .disabled)
+
+            // PID-ownership guard: an exiting pre-update PID must detect another live PID owns agent-status.json.
+            let statusFile = dir.appendingPathComponent("t37-status.json")
+            let livePID = getpid()
+            let newerSnap = RecognizeMeAgentStatusSnapshot(agentPID: livePID, isAgentRunning: true, readinessState: "ready")
+            _ = RecognizeMeSettingsStore.saveStatusSnapshot(newerSnap, to: statusFile, notify: false)
+            let ownedByOtherLive = RecognizeMeSettingsStore.isStatusSnapshotOwnedByDifferentLivePID(
+                at: statusFile,
+                currentPID: livePID + 99_999
+            )
+            let ownedBySelf = RecognizeMeSettingsStore.isStatusSnapshotOwnedByDifferentLivePID(
+                at: statusFile,
+                currentPID: livePID
+            )
+            check("T37c stop() status PID guard protects newer live resident", ownedByOtherLive && !ownedBySelf)
+        } catch {
+            check("T37 post-update activation property fixture", false, String(describing: error))
+        }
+
+        // T38: Exhaustive macOS 27.3 System & App Protection Override + legacy Accessibility property test.
+        // Verifies all 108 combinations of (osMode x allApps x legacyTrusted x loginwindowTarget x postEvent):
+        //   1. Undetectable (`allApps == nil` on 27.3+) NEVER reports authorized (`permitsLockScreenControl == false`).
+        //   2. macOS 27.3+ permits lock-screen control iff Bypass (`allApps == true`) AND `postEvent == true`.
+        //   3. All 3 macOS 27.3 morphologies (Bypass / Choose Apps + loginwindow / Choose Apps without loginwindow)
+        //      map to distinct Morphology values and accurate notice/guidance keys (including Ask-First unverifiable copy).
+        //   4. Legacy macOS < 27.3 Accessibility has zero regression (`permitsLockScreenControl == legacyTrusted`).
+        var t38Count = 0
+        var t38OK = true
+        var t38Detail = ""
+        let optBools: [Bool?] = [nil, false, true]
+        for is27_3 in [false, true] {
+            for allApps in optBools {
+                for legacy in [false, true] {
+                    for target in optBools {
+                        for postEvent in optBools {
+                            let access = AgentSystemPermissions.evaluateControlAccess(
+                                isMacOS27_3OrNewer: is27_3,
+                                allApplicationsTrusted: allApps,
+                                legacyProcessTrusted: legacy,
+                                lockScreenTargetTrusted: target,
+                                postEventAccess: postEvent
+                            )
+                            t38Count += 1
+                            if !is27_3 {
+                                let expectedMorph: LockScreenControlAccess.Morphology = legacy ? .legacyAuthorized : .legacyDenied
+                                if access.scope != .legacyAccessibility
+                                    || access.permitsLockScreenControl != legacy
+                                    || access.morphology != expectedMorph
+                                    || (access.protectionOverrideNoticeKey == nil) != legacy {
+                                    t38OK = false
+                                    t38Detail = "legacy regression legacy=\(legacy) access=\(access)"
+                                }
+                            } else {
+                                let expectedPermit = (allApps == true && postEvent == true)
+                                if access.permitsLockScreenControl != expectedPermit {
+                                    t38OK = false
+                                    t38Detail = "27.3 permit mismatch all=\(String(describing: allApps)) post=\(String(describing: postEvent)) got=\(access.permitsLockScreenControl)"
+                                }
+                                if allApps == nil {
+                                    if access.scope != .undetermined || access.permitsLockScreenControl
+                                        || access.morphology != .undetermined
+                                        || access.protectionOverrideNoticeKey != "protectionOverride.unverified" {
+                                        t38OK = false
+                                        t38Detail = "undetectable failed open: \(access)"
+                                    }
+                                } else if allApps == true {
+                                    let expectedMorph: LockScreenControlAccess.Morphology = (postEvent == true) ? .bypassAllApplications : .postingDenied
+                                    if access.scope != .allApplications || access.morphology != expectedMorph {
+                                        t38OK = false
+                                        t38Detail = "bypass morphology mismatch post=\(String(describing: postEvent)) got=\(access.morphology)"
+                                    }
+                                } else {
+                                    // allApps == false
+                                    let anyTrusted = legacy || target == true
+                                    if anyTrusted {
+                                        if access.scope != .limitedApplications || access.permitsLockScreenControl {
+                                            t38OK = false
+                                            t38Detail = "limited scope mismatch: \(access)"
+                                        }
+                                        if postEvent == false {
+                                            if access.morphology != .postingDenied || access.protectionOverrideNoticeKey != "protectionOverride.postingDenied" {
+                                                t38OK = false
+                                                t38Detail = "limited+postDenied mismatch: \(access)"
+                                            }
+                                        } else if target == true {
+                                            if access.morphology != .chooseAppsWithLockScreenTarget
+                                                || access.protectionOverrideNoticeKey != "protectionOverride.limited"
+                                                || access.protectionOverrideGuidanceKey != "protectionOverride.limitedAskFirstUnverifiable" {
+                                                t38OK = false
+                                                t38Detail = "chooseApps+loginwindow mismatch: \(access)"
+                                            }
+                                        } else {
+                                            if access.morphology != .chooseAppsWithoutLockScreenTarget
+                                                || access.protectionOverrideNoticeKey != "protectionOverride.limited"
+                                                || access.protectionOverrideGuidanceKey != "protectionOverride.guidance" {
+                                                t38OK = false
+                                                t38Detail = "chooseApps-noLoginwindow mismatch: \(access)"
+                                            }
+                                        }
+                                    } else {
+                                        if access.scope != .noCurrentAccess || access.morphology != .noAccess
+                                            || access.protectionOverrideNoticeKey != "protectionOverride.noAccess" {
+                                            t38OK = false
+                                            t38Detail = "noAccess mismatch: \(access)"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Malformed snapshot: `.allApplications` with `accessibilityTrusted == false` MUST fail closed as `.undetermined`.
+        let malformedBypass = LockScreenControlAccess(
+            scope: .allApplications, accessibilityTrusted: false, lockScreenTargetTrusted: nil, postEventAccess: true
+        )
+        let malformedOK = !malformedBypass.permitsLockScreenControl
+            && malformedBypass.morphology == .undetermined
+            && malformedBypass.protectionOverrideNoticeKey == "protectionOverride.unverified"
+        check("T38 macOS 27.3 permission morphology & legacy Accessibility property test (\(t38Count) states + malformed)",
+              t38OK && t38Count == 108 && malformedOK, t38Detail)
     }
 }
 

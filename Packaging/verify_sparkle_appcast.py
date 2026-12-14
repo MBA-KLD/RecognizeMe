@@ -11,7 +11,13 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from sparkle_history import DISALLOWED_XML_RE, SPARKLE_NS, item_value, previous_items
+from sparkle_history import (
+    DISALLOWED_XML_RE,
+    SPARKLE_NS,
+    item_value,
+    previous_items,
+    validate_ed25519_signature,
+)
 
 STABLE_SHORT_RE = re.compile(r"^([0-9]+)\.([0-9]+)(?:\.([0-9]+))?$")
 BETA_SHORT_RE = re.compile(r"^([0-9]+)\.([0-9]+)(?:\.([0-9]+))?-beta\.([0-9]+)$")
@@ -94,16 +100,19 @@ def main() -> None:
     seen_versions: set[str] = set()
     matched_target: dict[str, object] | None = None
 
+    if args.expected_signature:
+        try:
+            validate_ed25519_signature(args.expected_signature)
+        except ValueError as exc:
+            fail(f"--expected-signature invalid: {exc}")
+
     for idx, item in enumerate(items):
-        ver_el = item.find(f"{{{SPARKLE_NS}}}version")
-        short_el = item.find(f"{{{SPARKLE_NS}}}shortVersionString")
-        min_os_el = item.find(f"{{{SPARKLE_NS}}}minimumSystemVersion")
         chan_el = item.find(f"{{{SPARKLE_NS}}}channel")
         enc_el = item.find("enclosure")
 
-        ver_str = ver_el.text.strip() if ver_el is not None and ver_el.text else ""
-        short_str = short_el.text.strip() if short_el is not None and short_el.text else ""
-        min_os_str = min_os_el.text.strip() if min_os_el is not None and min_os_el.text else ""
+        ver_str = item_value(item, "version")
+        short_str = item_value(item, "shortVersionString")
+        min_os_str = item_value(item, "minimumSystemVersion")
         chan_str = chan_el.text.strip() if chan_el is not None and chan_el.text else None
 
         if not ver_str or not ver_str.isdigit():
@@ -122,7 +131,7 @@ def main() -> None:
         enc_url = enc_el.attrib.get("url", "").strip()
         enc_len = enc_el.attrib.get("length", "").strip()
         enc_type = enc_el.attrib.get(f"{{{SPARKLE_NS}}}installationType", "").strip()
-        enc_sig = enc_el.attrib.get(f"{{{SPARKLE_NS}}}edSignature", "").strip()
+        enc_sig = enc_el.attrib.get(f"{{{SPARKLE_NS}}}edSignature", "")
 
         if not enc_url:
             fail(f"Item #{idx} (version {ver_str}) enclosure missing url")
@@ -132,8 +141,10 @@ def main() -> None:
             fail(f"Item #{idx} (version {ver_str}) enclosure has invalid length '{enc_len}'")
         if enc_type != "package":
             fail(f"Item #{idx} (version {ver_str}) enclosure must set sparkle:installationType='package' (got '{enc_type}')")
-        if not enc_sig:
-            fail(f"Item #{idx} (version {ver_str}) enclosure missing sparkle:edSignature")
+        try:
+            validate_ed25519_signature(enc_sig)
+        except ValueError as exc:
+            fail(f"Item #{idx} (version {ver_str}) enclosure invalid sparkle:edSignature: {exc}")
 
         # Strict channel vs shortVersionString consistency across the ENTIRE feed:
         if chan_str is not None:

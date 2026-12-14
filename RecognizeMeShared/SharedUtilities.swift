@@ -701,6 +701,23 @@ nonisolated enum RecognizeMeSecureFileIO {
         }
     }
 
+    /// Writes all bytes in `data` to `fd`, retrying `EINTR` and failing closed on zero-byte/short writes.
+    static func writeAll(fd: Int32, data: Data) throws {
+        try data.withUnsafeBytes { rawBuf in
+            guard let base = rawBuf.baseAddress else { return }
+            var written = 0
+            while written < rawBuf.count {
+                let n = write(fd, base.advanced(by: written), rawBuf.count - written)
+                if n < 0 {
+                    if errno == EINTR { continue }
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+                guard n > 0 else { throw POSIXError(.EIO) }
+                written += n
+            }
+        }
+    }
+
     /// Atomically writes `data` to `fileURL` inside an owner-only (`0o700`) parent directory via an
     /// exclusively-created `0o600` temporary sibling file (`O_CREAT | O_EXCL | O_NOFOLLOW`) + `rename`,
     /// eliminating any transient `0o644` umask exposure window.
@@ -716,18 +733,7 @@ nonisolated enum RecognizeMeSecureFileIO {
         }
 
         do {
-            try data.withUnsafeBytes { rawBuf in
-                guard let base = rawBuf.baseAddress else { return }
-                var written = 0
-                while written < rawBuf.count {
-                    let n = write(fd, base.advanced(by: written), rawBuf.count - written)
-                    if n < 0 {
-                        if errno == EINTR { continue }
-                        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-                    }
-                    written += n
-                }
-            }
+            try writeAll(fd: fd, data: data)
             _ = fchmod(fd, 0o600)
             if fsync(fd) != 0 {
                 // Ignore ENOTSUP on virtual/tmpfs mounts; surface real I/O errors.
@@ -754,13 +760,6 @@ nonisolated enum RecognizeMeSecureFileIO {
         var st = stat()
         guard lstat(url.path, &st) == 0 else { return false }
         return (st.st_mode & S_IFMT) == S_IFDIR
-    }
-
-    /// Returns `true` iff `url` exists on disk as a real regular file (never following a symlink).
-    static func isNonSymlinkRegularFile(at url: URL) -> Bool {
-        var st = stat()
-        guard lstat(url.path, &st) == 0 else { return false }
-        return (st.st_mode & S_IFMT) == S_IFREG
     }
 
     /// Atomically opens `fileURL` with `O_RDONLY | O_NOFOLLOW | O_CLOEXEC`, confirms `S_IFREG`
@@ -834,18 +833,7 @@ nonisolated enum RecognizeMeSecureFileIO {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
         do {
-            try data.withUnsafeBytes { rawBuf in
-                guard let base = rawBuf.baseAddress else { return }
-                var written = 0
-                while written < rawBuf.count {
-                    let n = write(fd, base.advanced(by: written), rawBuf.count - written)
-                    if n < 0 {
-                        if errno == EINTR { continue }
-                        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-                    }
-                    written += n
-                }
-            }
+            try writeAll(fd: fd, data: data)
             guard fchmod(fd, 0o700) == 0 else {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EPERM)
             }

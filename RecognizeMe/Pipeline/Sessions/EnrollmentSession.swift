@@ -34,8 +34,6 @@ nonisolated enum EnrollmentSessionResult: Equatable, Sendable {
     case precheckFailure
     case cropFailure
     case cropSimilarityFailure
-    case authorizationFailure
-    case unknownFailure
 
     var isSuccess: Bool {
         if case .success = self { return true }
@@ -233,13 +231,53 @@ nonisolated final class EnrollmentSession: FaceEnrollmentSampleConsumer, Sendabl
 
         let orderedSamples = batch.allSamplesOrdered
         let acceptedCount: Int = await Task.detached(priority: .userInitiated) { [self] in
-            var accepted = 0
+            guard self.state.withLock({ $0.isStarted && !$0.isCancelled }) else { return 0 }
+            var alignedPairs: [(sample: FaceCropSample, crop: GrayscaleFaceCrop)] = []
+            alignedPairs.reserveCapacity(orderedSamples.count)
             for sample in orderedSamples {
-                if self.collect(bucket: sample.direction, sample: sample) {
-                    accepted += 1
+                if let aligned = self.aligner.alignAndExtractGrayscale(
+                    from: sample.image,
+                    targetSideLength: self.provider.inputSideLength,
+                    precomputedFivePoints: sample.fivePoints
+                ) {
+                    alignedPairs.append((sample, aligned))
                 }
             }
-            return accepted
+            guard !alignedPairs.isEmpty else { return 0 }
+
+            var features: [EnrollmentFeatureSample] = []
+            features.reserveCapacity(alignedPairs.count)
+            if let outputs = try? self.provider.extractFacePrints(from: alignedPairs.map(\.crop)),
+               outputs.count == alignedPairs.count {
+                for (pair, output) in zip(alignedPairs, outputs) {
+                    features.append(EnrollmentFeatureSample(
+                        direction: pair.sample.direction,
+                        embedding: output.embedding,
+                        rawQualityScore: output.confidence,
+                        captureQuality: pair.sample.metadata.captureQuality,
+                        detectionConfidence: pair.sample.metadata.detectionConfidence
+                    ))
+                }
+            } else {
+                // Resilient per-crop fallback if any single crop in the batch failed inference.
+                for pair in alignedPairs {
+                    if let output = try? self.provider.extractFacePrint(from: pair.crop) {
+                        features.append(EnrollmentFeatureSample(
+                            direction: pair.sample.direction,
+                            embedding: output.embedding,
+                            rawQualityScore: output.confidence,
+                            captureQuality: pair.sample.metadata.captureQuality,
+                            detectionConfidence: pair.sample.metadata.detectionConfidence
+                        ))
+                    }
+                }
+            }
+
+            return self.state.withLock { s in
+                guard s.isStarted && !s.isCancelled else { return 0 }
+                s.collectedSamples.append(contentsOf: features)
+                return features.count
+            }
         }.value
 
         guard acceptedCount > 0 else {

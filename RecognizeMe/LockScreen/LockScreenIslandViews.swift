@@ -55,32 +55,6 @@ nonisolated enum LockScreenContainerMorphState: String, Equatable, Hashable, Sen
     case collapsed
     /// Active lock-screen pill (`253 x 32`, top shoulder `12.229 pt/side`, bottom curvature `23.98 pt`).
     case lockPill
-    /// Desktop expanded modal (`345 x 175`, used for `lock_expanded` and `interrupt_lock_expand` continuity).
-    case expanded
-}
-
-/// Optional deterministic trajectory override used by 60 fps offscreen verification renders.
-nonisolated struct DeterministicAlcoveTrajectoryFrame: Equatable, Sendable {
-    /// Continuous container morph progress `0.0` (collapsed `179x32`) ... `1.0` (lock pill `253x32`).
-    let containerProgress: CGFloat
-    /// Direct parent opacity `0.0 ... 1.0`.
-    let directParentOpacity: Double
-    /// 2nd ancestor opacity `0.0 ... 1.0`.
-    let secondAncestorOpacity: Double
-    /// Whether the glyph layer tree is mounted on this frame.
-    let glyphLayerMounted: Bool
-
-    init(
-        containerProgress: CGFloat,
-        directParentOpacity: Double,
-        secondAncestorOpacity: Double = 1.0,
-        glyphLayerMounted: Bool = true
-    ) {
-        self.containerProgress = containerProgress
-        self.directParentOpacity = directParentOpacity
-        self.secondAncestorOpacity = secondAncestorOpacity
-        self.glyphLayerMounted = glyphLayerMounted
-    }
 }
 
 /// Observable presentation model driving both primary & companion panels in frame-exact lockstep.
@@ -111,10 +85,6 @@ final class LockScreenIslandViewModel {
     /// 2nd ancestor opacity (~500 ms fade-in on lock; fades out starting +25 ms after unlock geometry onset).
     var glyphSecondAncestorOpacity: Double = 0.0
 
-    /// Original expanded content visibility (stays mounted during `lock_expanded` shrink; dismissed strictly after settle).
-    var expandedContentMounted: Bool = false
-    /// Selects `metrics.expandedPanelWindowFrame` when rendering expanded (`345x175`) transitions.
-    var useExpandedPanelFrame: Bool = false
     /// `true` once macOS has unlocked and the island is opening its padlock & retracting into the Notch.
     var isUnlocking: Bool = false
 
@@ -122,27 +92,18 @@ final class LockScreenIslandViewModel {
     var shakeNonce: UInt64 = 0
     /// Selected glyph style (`0...9`; defaults to `style = 0` -> `speed0` + 4-stop color band).
     var glyphStyle: LAUIGlyphStyle = .recognizeMeDefault
-    /// Optional Reduce Motion / Reduce Transparency override (`nil` reads system accessibility setting).
-    var reduceBlurOverride: Bool? = nil
     /// Optional subtle diagnostic tag (e.g., `"SPACE=400"`, `nil` in production).
     var diagnosticBadgeText: String? = nil
     var vaultUnavailable = false
-    /// Non-nil overrides live timers for deterministic 60 fps offscreen verification rendering.
+    #if RECOGNIZEME_ISLAND_DRIVER
+    var reduceBlurOverride: Bool? = nil
     var deterministicTime: TimeInterval? = nil
-    /// Optional stateful `LAUIDualRingAnimator` supplied by the verification harness for continuous captures.
     var deterministicAnimator: LAUIDualRingAnimator? = nil
-    /// Optional full `LockScreenAnimationFrame` override for exact deterministic frame rendering.
     var deterministicFrame: LockScreenAnimationFrame? = nil
-    /// Optional compact trajectory override for deterministic offscreen renders.
     var deterministicTrajectory: DeterministicAlcoveTrajectoryFrame? = nil
-    /// Callback forwarding newly constructed shake animations for unit inspection.
-    var onShakeApplied: ((BuiltLAUIShakeAnimation) -> Void)? = nil
+    #endif
 
     // MARK: - Derived Properties
-
-    var isExpanded: Bool {
-        state != .hidden
-    }
 
     var isRetracted: Bool {
         state == .hidden
@@ -150,10 +111,6 @@ final class LockScreenIslandViewModel {
 
     var isLockUnlocked: Bool {
         state == .success || state == .finishing || isUnlocking
-    }
-
-    var activePanelFrame: CGRect {
-        useExpandedPanelFrame ? metrics.expandedPanelWindowFrame : metrics.panelWindowFrame
     }
 
     var biometricStageMode: BiometricStageMode {
@@ -171,6 +128,7 @@ final class LockScreenIslandViewModel {
         }
     }
 
+    #if RECOGNIZEME_ISLAND_DRIVER
     var resolvedBodyWidth: CGFloat {
         if let frame = deterministicFrame { return frame.bodyWidth }
         if let traj = deterministicTrajectory {
@@ -241,11 +199,15 @@ final class LockScreenIslandViewModel {
         if deterministicTime != nil { return isRetracted ? 0.0 : 1.0 }
         return glyphSecondAncestorOpacity
     }
-
-    var resolvedExpandedContentMounted: Bool {
-        if let frame = deterministicFrame { return frame.expandedContentMounted }
-        return expandedContentMounted
-    }
+    #else
+    var resolvedBodyWidth: CGFloat { liveBodyWidth }
+    var resolvedBodyHeight: CGFloat { liveBodyHeight }
+    var resolvedTopShoulderRadius: CGFloat { liveTopShoulderRadius }
+    var resolvedBottomCornerRadius: CGFloat { liveBottomCornerRadius }
+    var resolvedGlyphLayerMounted: Bool { glyphLayerMounted }
+    var resolvedGlyphDirectParentOpacity: Double { glyphDirectParentOpacity }
+    var resolvedGlyphSecondAncestorOpacity: Double { glyphSecondAncestorOpacity }
+    #endif
 
     /// Applies an evaluated `LockScreenAnimationFrame` to the observable presentation model with minimal invalidations.
     func applyAnimationFrame(_ frame: LockScreenAnimationFrame) {
@@ -261,18 +223,8 @@ final class LockScreenIslandViewModel {
         if abs(glyphSecondAncestorOpacity - frame.glyphSecondAncestorOpacity) > 1e-4 {
             glyphSecondAncestorOpacity = frame.glyphSecondAncestorOpacity
         }
-        if expandedContentMounted != frame.expandedContentMounted {
-            expandedContentMounted = frame.expandedContentMounted
-        }
 
-        let targetMorph: LockScreenContainerMorphState
-        if frame.expandProgress > 0.05 {
-            targetMorph = .expanded
-        } else if frame.lockProgress > 0.05 {
-            targetMorph = .lockPill
-        } else {
-            targetMorph = .collapsed
-        }
+        let targetMorph: LockScreenContainerMorphState = frame.lockProgress > 0.05 ? .lockPill : .collapsed
         if containerMorphState != targetMorph {
             containerMorphState = targetMorph
         }
@@ -289,8 +241,6 @@ final class LockScreenIslandViewModel {
         glyphLayerMounted = false
         glyphDirectParentOpacity = 0.0
         glyphSecondAncestorOpacity = 0.0
-        expandedContentMounted = false
-        useExpandedPanelFrame = false
         isUnlocking = false
     }
 
@@ -305,25 +255,6 @@ final class LockScreenIslandViewModel {
         glyphLayerMounted = true
         glyphDirectParentOpacity = 1.0
         glyphSecondAncestorOpacity = 1.0
-        expandedContentMounted = false
-        useExpandedPanelFrame = false
-        isUnlocking = false
-    }
-
-    /// Directly snaps to settled expanded state `345 x 175` (used for expanded->lock scenarios).
-    func snapToExpanded() {
-        let hScale = max(0.75, metrics.notchHeight / 32.0)
-        containerMorphState = .expanded
-        liveBodyWidth = metrics.retractedBodyWidth + metrics.expandedModalExtraWidth
-        liveBodyHeight = metrics.retractedHeight + metrics.expandedModalExtraHeight
-        liveTopShoulderRadius = 16.5 * hScale
-        liveBottomCornerRadius = 24.0 * hScale
-        lockPanelVisible = false
-        glyphLayerMounted = false
-        glyphDirectParentOpacity = 0.0
-        glyphSecondAncestorOpacity = 0.0
-        expandedContentMounted = true
-        useExpandedPanelFrame = true
         isUnlocking = false
     }
 }
@@ -335,7 +266,7 @@ struct LockScreenIslandBackdropView: View {
 
     var body: some View {
         let m = model.metrics
-        let panelSize = model.activePanelFrame.size
+        let panelSize = m.panelWindowFrame.size
         let bodyW = model.resolvedBodyWidth
         let bodyH = model.resolvedBodyHeight
         let topR = model.resolvedTopShoulderRadius
@@ -377,8 +308,12 @@ struct LockScreenIslandForegroundView: View {
 
     var body: some View {
         let m = model.metrics
-        let panelSize = model.activePanelFrame.size
+        let panelSize = m.panelWindowFrame.size
+        #if RECOGNIZEME_ISLAND_DRIVER
         let isDeterministic = (model.deterministicTime != nil || model.deterministicTrajectory != nil || model.deterministicFrame != nil)
+        #else
+        let isDeterministic = false
+        #endif
         let pillBodyW = m.expandedBodyWidth
         let bodyW = model.resolvedBodyWidth
         let islandH = m.expandedHeight
@@ -389,15 +324,6 @@ struct LockScreenIslandForegroundView: View {
         let wingShift = max(0.0, min(maxWingShift, (pillBodyW - bodyW) * 0.5))
 
         ZStack(alignment: .top) {
-            // 1. Optional expanded-state content placeholder (for `lock_expanded` / `interrupt_lock_expand` scenarios):
-            //    remains mounted until strictly AFTER geometry settles (`lock_expanded.tsv`).
-            if model.resolvedExpandedContentMounted {
-                RoundedRectangle(cornerRadius: 6.0, style: .continuous)
-                    .fill(Color.white.opacity(0.14))
-                    .frame(width: 25.0, height: 19.0)
-                    .padding(.top, m.topEdgeInset + islandH + 20.0)
-            }
-
             if model.vaultUnavailable && model.state == .yielded && !model.isUnlocking {
                 Text(L10n.string("pane.face.vaultUnavailable"))
                     .font(.caption)
@@ -456,6 +382,7 @@ struct LockScreenIslandForegroundView: View {
                                     .foregroundStyle(.orange)
                                     .accessibilityLabel(L10n.string("pane.face.vaultUnavailable"))
                             } else {
+                                #if RECOGNIZEME_ISLAND_DRIVER
                                 BiometricGlyphCAStageView(
                                     mode: model.biometricStageMode,
                                     shakeNonce: model.shakeNonce,
@@ -463,10 +390,18 @@ struct LockScreenIslandForegroundView: View {
                                     glyphStyle: model.glyphStyle,
                                     reduceBlurOverride: model.reduceBlurOverride,
                                     deterministicTime: model.deterministicTime,
-                                    deterministicAnimator: model.deterministicAnimator,
-                                    onShakeApplied: model.onShakeApplied
+                                    deterministicAnimator: model.deterministicAnimator
                                 )
                                 .equatable()
+                                #else
+                                BiometricGlyphCAStageView(
+                                    mode: model.biometricStageMode,
+                                    shakeNonce: model.shakeNonce,
+                                    glyphDiameter: m.biometricGlyphSize,
+                                    glyphStyle: model.glyphStyle
+                                )
+                                .equatable()
+                                #endif
                             }
                         }
                         .frame(width: m.biometricGlyphSize, height: m.biometricGlyphSize)
@@ -507,24 +442,5 @@ struct AlcoveLockSymbolView: View {
             .foregroundStyle(Color.white)
             .frame(minWidth: glyphBounds.width, minHeight: glyphBounds.height, alignment: .center)
             .contentTransition(animated ? .symbolEffect(.replace.upUp.byLayer) : .identity)
-    }
-}
-
-// MARK: - Combined View (For Deterministic Offscreen Verification & Previews)
-
-struct LockScreenIslandCompositeView: View {
-    @Bindable var model: LockScreenIslandViewModel
-
-    var body: some View {
-        let panelSize = model.activePanelFrame.size
-        ZStack(alignment: .top) {
-            LockScreenIslandBackdropView(model: model)
-            LockScreenIslandForegroundView(model: model)
-        }
-        .frame(
-            width: panelSize.width,
-            height: panelSize.height,
-            alignment: .top
-        )
     }
 }

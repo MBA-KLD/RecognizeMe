@@ -25,12 +25,6 @@ nonisolated enum CameraSourceKind: String, Codable, Equatable, Sendable {
     case appleDisplay
     case external
 
-    /// Only third-party physical external cameras require explicit in-app consent and a Keychain approval record.
-    /// Built-in Mac cameras and Apple first-party external display cameras (e.g. Studio Display) are directly usable.
-    var requiresUserApproval: Bool {
-        self == .external
-    }
-
     /// Automatic post-unlock `inferredDynamic` template donations are restricted strictly to built-in Mac cameras.
     /// External sources (including external displays and approved UVC webcams) still retain `confirmedDynamic`
     /// updates after manual password / Touch ID unlock.
@@ -1220,10 +1214,6 @@ nonisolated enum FacePoseDirection: Int, CaseIterable, Codable, Hashable, Identi
         }
     }
 
-    var isDiagonal: Bool {
-        !isRequired
-    }
-
     /// Maps the 4 cardinal buckets to the 4 fixed 90° UI ring segments.
     /// `center` and the 4 opportunistic diagonal buckets intentionally occupy NO ring position.
     var ringSegment: RingSegment? {
@@ -1253,7 +1243,6 @@ nonisolated enum FacePoseDirection: Int, CaseIterable, Codable, Hashable, Identi
 
     static let requiredDirections: [FacePoseDirection] = [.center, .north, .east, .south, .west]
     static let cardinalDirections: [FacePoseDirection] = [.north, .east, .south, .west]
-    static let diagonalDirections: [FacePoseDirection] = [.northEast, .southEast, .southWest, .northWest]
 }
 
 /// Two sequential bucket sets: Group A (`Center`) -> Group B (`Cardinals`).
@@ -1539,14 +1528,6 @@ nonisolated struct EnrollmentSampleBatch: Sendable {
 
     var requiredSampleCount: Int {
         FacePoseDirection.requiredDirections.reduce(0) { $0 + (samplesByDirection[$1]?.count ?? 0) }
-    }
-
-    var countByDirection: [FacePoseDirection: Int] {
-        var result: [FacePoseDirection: Int] = [:]
-        for dir in FacePoseDirection.allCases {
-            result[dir] = samplesByDirection[dir]?.count ?? 0
-        }
-        return result
     }
 
     var allSamplesOrdered: [FaceCropSample] {

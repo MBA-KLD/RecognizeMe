@@ -47,8 +47,6 @@ nonisolated struct EnrollmentKeyReference: Codable, Equatable, Hashable, Sendabl
 nonisolated enum EnrollmentStorageError: Error, Equatable, Sendable {
     case keychainStoreFailed(OSStatus)
     case keychainLoadFailed(OSStatus)
-    case encryptionFailed
-    case decryptionFailed
 }
 
 /// Abstraction over macOS Keychain storage for AES-256-GCM symmetric keys.
@@ -260,10 +258,8 @@ nonisolated struct UserTemplateVaultRecord: Equatable, Sendable {
 }
 
 nonisolated enum TemplateVaultError: Error, Equatable, Sendable {
-    case vaultDirectoryUnavailable
     case insufficientEnrollmentSamples
     case encryptionFailed
-    case decryptionFailed
     case templateNotFound
 }
 
@@ -493,7 +489,7 @@ nonisolated struct TemplateVault: Sendable {
 
         var userIDs = Set<UUID>()
         var usersWithLegacyFiles = Set<UUID>()
-        for url in files where url.lastPathComponent.hasPrefix("template_") && url.pathExtension == "enc" {
+        for url in files where url.lastPathComponent.hasPrefix(RecognizeMeVaultFileName.prefix) && url.pathExtension == "enc" {
             guard let uid = Self.extractUserID(fromVaultFilename: url.lastPathComponent) else {
                 throw VaultLoadFailure(CocoaError(.fileReadCorruptFile), path: "Vault/template_*.enc")
             }

@@ -30,12 +30,9 @@ struct CaptureOverlayStageView: View {
     let showCheckmark: Bool
     var cutoutDiameter: CGFloat = CaptureConstants.ringCutoutDiameter
     var isPreviewBlurred: Bool = false
-    /// Optional explicit presentation snapshot for deterministic 60 fps verification rendering.
-    var presentationOverride: RingPresentation? = nil
-    var immediateCheckmarkForSnapshot: Bool = false
 
     var body: some View {
-        let targetPresentation = presentationOverride ?? RingPresentation.target(
+        let targetPresentation = RingPresentation.target(
             stage: stage,
             fillState: fillState,
             cutoutDiameter: cutoutDiameter
@@ -51,17 +48,13 @@ struct CaptureOverlayStageView: View {
                 // all enrollment finishes (`.saved`) and full-preview Gaussian blur begins.
                 cutoutDimStrength: isPreviewBlurred ? 0.0 : 0.14
             )
-            .animation(
-                presentationOverride == nil ? CaptureConstants.ringUnifiedAnimation : nil,
-                value: targetPresentation
-            )
+            .animation(CaptureConstants.ringUnifiedAnimation, value: targetPresentation)
             .animation(.easeInOut(duration: 0.36), value: isPreviewBlurred)
 
             CaptureCheckmarkView(
                 shouldShow: showCheckmark,
                 diameter: checkmarkDiameter,
-                strokeColor: CapturePalette.ringBlue,
-                immediateForSnapshot: immediateCheckmarkForSnapshot
+                strokeColor: CapturePalette.ringBlue
             )
         }
         .accessibilityHidden(true)
@@ -614,7 +607,6 @@ struct CaptureCheckmarkView: View {
     let shouldShow: Bool
     var diameter: CGFloat = 74.0
     var strokeColor: Color = CapturePalette.ringBlue
-    var immediateForSnapshot: Bool = false
 
     @State private var isMounted: Bool = false
     @State private var animatedStrokePercentage: CGFloat = 0.0
@@ -622,53 +614,40 @@ struct CaptureCheckmarkView: View {
     @State private var animatedOpacity: Double = 0.0
 
     var body: some View {
-        let trimValue = immediateForSnapshot ? (shouldShow ? 1.0 : 0.0) : animatedStrokePercentage
-        let blurValue = immediateForSnapshot ? 0.0 : animatedBlurRadius
-        let opacityValue = immediateForSnapshot ? (shouldShow ? 1.0 : 0.0) : animatedOpacity
-        let renderCheckmark = immediateForSnapshot ? shouldShow : isMounted
-
         ZStack {
             // Avoid mounting a hidden Liquid Glass container + 10 pt Gaussian blur over the live
             // video preview during active capture when the completion checkmark is not visible.
-            if renderCheckmark {
+            if isMounted {
                 AnimatableLiquidGlassCheckmark(
                     diameter: diameter,
-                    trimEnd: trimValue,
+                    trimEnd: animatedStrokePercentage,
                     strokeColor: strokeColor
                 )
-                .blur(radius: blurValue)
-                .opacity(opacityValue)
+                .blur(radius: animatedBlurRadius)
+                .opacity(animatedOpacity)
             }
         }
         .onAppear {
             if shouldShow {
                 isMounted = true
-                applyVisibility(true, animated: !immediateForSnapshot)
+                applyVisibility(true, animated: true)
             }
         }
         .onChange(of: shouldShow) { _, newValue in
             if newValue {
                 isMounted = true
-                if immediateForSnapshot {
-                    applyVisibility(true, animated: false)
-                } else {
-                    // Yield one runloop turn so SwiftUI commits the initial (0, blur 10, opacity 0)
-                    // insertion state before starting the 3 simultaneous reveal animations.
-                    Task { @MainActor in
-                        guard shouldShow else { return }
-                        applyVisibility(true, animated: true)
-                    }
+                // Yield one runloop turn so SwiftUI commits the initial (0, blur 10, opacity 0)
+                // insertion state before starting the 3 simultaneous reveal animations.
+                Task { @MainActor in
+                    guard shouldShow else { return }
+                    applyVisibility(true, animated: true)
                 }
             } else {
-                applyVisibility(false, animated: !immediateForSnapshot)
-                if immediateForSnapshot {
-                    isMounted = false
-                } else {
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(180))
-                        if !shouldShow {
-                            isMounted = false
-                        }
+                applyVisibility(false, animated: true)
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(180))
+                    if !shouldShow {
+                        isMounted = false
                     }
                 }
             }

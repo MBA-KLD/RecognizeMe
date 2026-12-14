@@ -54,41 +54,7 @@ jobs:
         if: ${{ !cancelled() && (success() || failure()) && steps.select_xcode.outcome == 'success' }}
         run: |
           set -euo pipefail
-
-          # Ensure an unlocked user keychain exists for T13 Keychain CRUD verification on headless CI runners.
-          VERIFY_KC=""
-          ORIG_KCS=()
-          ORIG_DEF_KC=""
-          cleanup_verify_kc() {
-            if [ -n "$VERIFY_KC" ]; then
-              if [ "${#ORIG_KCS[@]}" -gt 0 ]; then
-                security list-keychains -d user -s "${ORIG_KCS[@]}" >/dev/null 2>&1 || true
-              fi
-              if [ -n "$ORIG_DEF_KC" ] && [ -f "$ORIG_DEF_KC" ]; then
-                security default-keychain -d user -s "$ORIG_DEF_KC" >/dev/null 2>&1 || true
-              fi
-              security delete-keychain "$VERIFY_KC" >/dev/null 2>&1 || true
-            fi
-          }
-          trap cleanup_verify_kc EXIT
-
-          VERIFY_KC="$RUNNER_TEMP/recognizeme-verify.keychain-db"
-          VERIFY_KC_PW="$(openssl rand -hex 24)"
-          echo "::add-mask::$VERIFY_KC_PW"
-          while IFS= read -r kc; do
-            kc="${kc#\"}"
-            kc="${kc%\"}"
-            [ -n "$kc" ] && [ "$kc" != "$VERIFY_KC" ] && ORIG_KCS+=("$kc")
-          done < <(security list-keychains -d user | sed 's/^[[:space:]]*//')
-          ORIG_DEF_KC="$(security default-keychain -d user 2>/dev/null | sed 's/^[[:space:]]*//; s/^"//; s/"$//' || true)"
-          security delete-keychain "$VERIFY_KC" >/dev/null 2>&1 || true
-          security create-keychain -p "$VERIFY_KC_PW" "$VERIFY_KC"
-          security set-keychain-settings -lut 3600 "$VERIFY_KC"
-          security unlock-keychain -p "$VERIFY_KC_PW" "$VERIFY_KC"
-          security list-keychains -d user -s "$VERIFY_KC" ${ORIG_KCS[@]+"${ORIG_KCS[@]}"}
-          security default-keychain -s "$VERIFY_KC"
-
-          bash Tools/UnlockGateVerification/run_verify_unlock_gate.sh
+          bash Tools/ci_with_verify_keychain.sh bash Tools/UnlockGateVerification/run_verify_unlock_gate.sh
 
       - name: Template Evolution Verification (run_verify_evolution.sh)
         id: evolution

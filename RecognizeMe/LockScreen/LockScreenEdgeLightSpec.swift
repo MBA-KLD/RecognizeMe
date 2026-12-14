@@ -51,22 +51,8 @@ nonisolated enum LockScreenEdgeLightSpec {
     static let solidRingOuterShadowRadius: CGFloat = 30.0
     static let innerRingGlowShadowRadius: CGFloat = 25.0
 
-    /// Ordered tuple of all 7 spec shadow radii for automated verification.
-    static let allShadowRadii: [CGFloat] = [
-        outerShadowRadius,          // 110
-        innerShadowRadius,          // 90
-        outerHighlightShadowRadius, // 75
-        innerHighlightShadowRadius, // 65
-        solidRingInnerShadowRadius, // 55
-        solidRingOuterShadowRadius, // 30
-        innerRingGlowShadowRadius,  // 25
-    ]
-
     /// Ring inset from screen edges when illuminated (`points`, `RingLightHelper` enabled state & Report 72 §2.7b).
     static let defaultLitInset: CGFloat = 4.0
-
-    /// Ring inset when contracted/off (`points`, `RingLightHelper` disabled state).
-    static let defaultOffInset: CGFloat = 25.0
 
     /// Fallback top menu-bar inset on non-notch displays (`points`, Report 72 §2.7b).
     static let fallbackMenuBarHeight: CGFloat = 24.0
@@ -121,15 +107,6 @@ nonisolated enum LockScreenEdgeLightSpec {
     /// Strength interpolation lux bounds (`replica-spec.tsv` rows 16-17: min strength at 20 lx, max at 2 lx).
     static let strengthMinAtLux: Double = 20.0
     static let strengthMaxAtLux: Double = 2.0
-
-    /// Reference system `PTEffectRingLightConfig` thresholds (`replica-spec.tsv` rows 15, 18, 21-25).
-    static let referenceSystemEnableLux: Double = 30.0
-    static let referenceSystemDisableLux: Double = 70.0
-    static let referenceNitsMinMin: Double = 80.0
-    static let referenceNitsMinMax: Double = 250.0
-    static let referenceNitsMaxMin: Double = 120.0
-    static let referenceNitsMaxMax: Double = 500.0
-    static let referenceDeviceMaxScreenNits: Double = 1600.0
 
     /// Per-update EMA smoothing factor & deadzone (`replica-spec.tsv` rows 19-20).
     static let emaFactorPerFrame: Double = 0.2

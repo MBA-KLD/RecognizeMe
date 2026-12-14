@@ -87,12 +87,14 @@ struct BiometricGlyphCAStageView: NSViewRepresentable, Equatable {
     var shakeNonce: UInt64
     var glyphDiameter: CGFloat = 19.0
     var glyphStyle: LAUIGlyphStyle = .recognizeMeDefault
+    #if RECOGNIZEME_ISLAND_DRIVER
     var reduceBlurOverride: Bool? = nil
     var deterministicTime: TimeInterval? = nil
     var deterministicAnimator: LAUIDualRingAnimator? = nil
-    var onShakeApplied: ((BuiltLAUIShakeAnimation) -> Void)? = nil
+    #endif
 
     static func == (lhs: BiometricGlyphCAStageView, rhs: BiometricGlyphCAStageView) -> Bool {
+        #if RECOGNIZEME_ISLAND_DRIVER
         lhs.mode == rhs.mode
             && lhs.shakeNonce == rhs.shakeNonce
             && lhs.glyphDiameter == rhs.glyphDiameter
@@ -100,9 +102,16 @@ struct BiometricGlyphCAStageView: NSViewRepresentable, Equatable {
             && lhs.reduceBlurOverride == rhs.reduceBlurOverride
             && lhs.deterministicTime == rhs.deterministicTime
             && lhs.deterministicAnimator === rhs.deterministicAnimator
+        #else
+        lhs.mode == rhs.mode
+            && lhs.shakeNonce == rhs.shakeNonce
+            && lhs.glyphDiameter == rhs.glyphDiameter
+            && lhs.glyphStyle == rhs.glyphStyle
+        #endif
     }
 
     func makeNSView(context: Context) -> BiometricGlyphStageNSView {
+        #if RECOGNIZEME_ISLAND_DRIVER
         let isLive = (deterministicTime == nil && deterministicAnimator == nil)
         let view: BiometricGlyphStageNSView
         if isLive, let pooled = BiometricGlyphStageNSView.checkoutPrewarmed(
@@ -118,7 +127,6 @@ struct BiometricGlyphCAStageView: NSViewRepresentable, Equatable {
                 reduceBlurOverride: reduceBlurOverride
             )
         }
-        view.onShakeApplied = onShakeApplied
         view.apply(
             mode: mode,
             shakeNonce: shakeNonce,
@@ -128,11 +136,17 @@ struct BiometricGlyphCAStageView: NSViewRepresentable, Equatable {
             deterministicAnimator: deterministicAnimator
         )
         return view
+        #else
+        let view = BiometricGlyphStageNSView.checkoutPrewarmed(glyphDiameter: glyphDiameter, style: glyphStyle)
+            ?? BiometricGlyphStageNSView(glyphDiameter: glyphDiameter, style: glyphStyle)
+        view.apply(mode: mode, shakeNonce: shakeNonce, style: glyphStyle)
+        return view
+        #endif
     }
 
     func updateNSView(_ nsView: BiometricGlyphStageNSView, context: Context) {
-        nsView.onShakeApplied = onShakeApplied
         nsView.updateDiameter(glyphDiameter)
+        #if RECOGNIZEME_ISLAND_DRIVER
         nsView.apply(
             mode: mode,
             shakeNonce: shakeNonce,
@@ -141,6 +155,9 @@ struct BiometricGlyphCAStageView: NSViewRepresentable, Equatable {
             deterministicTime: deterministicTime,
             deterministicAnimator: deterministicAnimator
         )
+        #else
+        nsView.apply(mode: mode, shakeNonce: shakeNonce, style: glyphStyle)
+        #endif
     }
 
     static func dismantleNSView(_ nsView: BiometricGlyphStageNSView, coordinator: ()) {
@@ -171,11 +188,7 @@ final class BiometricGlyphStageNSView: NSView {
         _ = sharedCIContext
         _ = sharedRGBColorSpace
         if prewarmedPoolSlot == nil {
-            let stage = BiometricGlyphStageNSView(
-                glyphDiameter: glyphDiameter,
-                style: style,
-                reduceBlurOverride: nil
-            )
+            let stage = BiometricGlyphStageNSView(glyphDiameter: glyphDiameter, style: style)
             stage.prepareForPoolReuse()
             prewarmedPoolSlot = stage
         }
@@ -185,11 +198,15 @@ final class BiometricGlyphStageNSView: NSView {
     static func checkoutPrewarmed(
         glyphDiameter: CGFloat,
         style: LAUIGlyphStyle,
-        reduceBlurOverride: Bool?
+        reduceBlurOverride: Bool? = nil
     ) -> BiometricGlyphStageNSView? {
         guard let stage = prewarmedPoolSlot else { return nil }
         prewarmedPoolSlot = nil
+        #if RECOGNIZEME_ISLAND_DRIVER
         stage.reduceBlurOverride = reduceBlurOverride
+        #else
+        _ = reduceBlurOverride
+        #endif
         stage.updateDiameter(glyphDiameter)
         stage.ringAnimator.setStyle(style, animated: false)
         return stage
@@ -202,15 +219,21 @@ final class BiometricGlyphStageNSView: NSView {
         hideCheckmarkImmediately()
         clearBlursAndTransforms()
         layer?.removeAllAnimations()
-        onShakeApplied = nil
         currentMode = .hidden
         lastShakeNonce = 0
+        #if RECOGNIZEME_ISLAND_DRIVER
         deterministicTime = nil
+        #endif
         ringAnimator.setPaused(true)
     }
 
     func releaseToPrewarmPoolOrTeardown() {
-        if deterministicTime == nil && Self.prewarmedPoolSlot == nil {
+        #if RECOGNIZEME_ISLAND_DRIVER
+        let canPool = (deterministicTime == nil && Self.prewarmedPoolSlot == nil)
+        #else
+        let canPool = (Self.prewarmedPoolSlot == nil)
+        #endif
+        if canPool {
             prepareForPoolReuse()
             Self.prewarmedPoolSlot = self
         } else {
@@ -232,7 +255,9 @@ final class BiometricGlyphStageNSView: NSView {
     // MARK: - Dual-Ring 3D Animator & 8 Spline Instance Layers (4 Quadrants x 2 Rings)
 
     let ringAnimator: LAUIDualRingAnimator
+    #if RECOGNIZEME_ISLAND_DRIVER
     private var reduceBlurOverride: Bool?
+    #endif
     private var cachedSystemReduceBlur: Bool
     nonisolated(unsafe) private var accessibilityObserver: NSObjectProtocol?
 
@@ -241,12 +266,12 @@ final class BiometricGlyphStageNSView: NSView {
     private let faceVectorRoot = CALayer() // `isGeometryFlipped = true` (y-down, matching FaceGlyphGeometry)
 
     /// 4 quadrant spline instances bound to `ring0` (`N = 1`, fast axis `(1,-1,0)/√2`).
-    private let ring0QuadrantLayers: [CAShapeLayer] = (0..<4).map { _ in CAShapeLayer() }
+    let ring0QuadrantLayers: [CAShapeLayer] = (0..<4).map { _ in CAShapeLayer() }
     /// 4 quadrant spline instances bound to `ring1` (`N = 0`, fast axis `(-1,-1,0)/√2`).
-    private let ring1QuadrantLayers: [CAShapeLayer] = (0..<4).map { _ in CAShapeLayer() }
+    let ring1QuadrantLayers: [CAShapeLayer] = (0..<4).map { _ in CAShapeLayer() }
 
     /// Facial features centered inside the stationary ring.
-    private let faceFeaturesContainer = CALayer()
+    let faceFeaturesContainer = CALayer()
     private let faceLeftEyeLayer = CAShapeLayer()
     private let faceRightEyeLayer = CAShapeLayer()
     private let faceNoseLayer = CAShapeLayer()
@@ -275,7 +300,9 @@ final class BiometricGlyphStageNSView: NSView {
     var glyphDiameter: CGFloat
     private var currentMode: BiometricStageMode = .hidden
     private var lastShakeNonce: UInt64 = 0
+    #if RECOGNIZEME_ISLAND_DRIVER
     private var deterministicTime: TimeInterval?
+    #endif
 
     private var hasRenderedRingPaths: Bool = false
     private var lastRenderedRingDiam: Double = -1
@@ -296,18 +323,21 @@ final class BiometricGlyphStageNSView: NSView {
     private var cachedBlurPixelSize: CGSize = .zero
     private lazy var reusableBlurFilter: CIFilter? = CIFilter(name: "CIGaussianBlur")
 
-    var onShakeApplied: ((BuiltLAUIShakeAnimation) -> Void)?
-
     init(
         glyphDiameter: CGFloat,
         style: LAUIGlyphStyle = .recognizeMeDefault,
         reduceBlurOverride: Bool? = nil
     ) {
         self.glyphDiameter = glyphDiameter
-        self.reduceBlurOverride = reduceBlurOverride
         let systemReduceBlur = Self.systemReduceBlurEnabled()
         self.cachedSystemReduceBlur = systemReduceBlur
+        #if RECOGNIZEME_ISLAND_DRIVER
+        self.reduceBlurOverride = reduceBlurOverride
         let initialReduceBlur = reduceBlurOverride ?? systemReduceBlur
+        #else
+        _ = reduceBlurOverride
+        let initialReduceBlur = systemReduceBlur
+        #endif
         self.ringAnimator = LAUIDualRingAnimator(style: style, reduceBlur: initialReduceBlur)
 
         super.init(frame: CGRect(x: 0, y: 0, width: glyphDiameter, height: glyphDiameter))
@@ -351,39 +381,25 @@ final class BiometricGlyphStageNSView: NSView {
         needsLayout = true
     }
 
-    /// Read-only inspection snapshot for automated verification of single-transition success & feature visibility.
-    var debugLayerSummary: (featuresOpacity: Float, checkmarkOpacity: Float, checkmarkStrokeEnd: CGFloat, ring0Alpha: Float, ring1Alpha: Float) {
-        (
-            faceFeaturesContainer.opacity,
-            checkmarkLayer.opacity,
-            checkmarkLayer.strokeEnd,
-            ring0QuadrantLayers.first?.opacity ?? 0,
-            ring1QuadrantLayers.first?.opacity ?? 0
-        )
-    }
-
-    var debugSlotOpacities: (faceOpacity: Float, touchOpacity: Float) {
-        (faceSlotContainer.opacity, touchSlotContainer.opacity)
-    }
-
     func apply(
         mode: BiometricStageMode,
         shakeNonce: UInt64,
         style: LAUIGlyphStyle = .recognizeMeDefault,
         reduceBlurOverride: Bool? = nil,
-        deterministicTime: TimeInterval?,
+        deterministicTime: TimeInterval? = nil,
         deterministicAnimator: LAUIDualRingAnimator? = nil
     ) {
         let previousMode = currentMode
         let modeChanged = (mode != currentMode)
-        let detChanged = (deterministicTime != self.deterministicTime) || (deterministicAnimator != nil)
         let shouldShake = (shakeNonce != lastShakeNonce && shakeNonce > 0)
 
+        #if RECOGNIZEME_ISLAND_DRIVER
+        let detChanged = (deterministicTime != self.deterministicTime) || (deterministicAnimator != nil)
         self.reduceBlurOverride = reduceBlurOverride
         let effectiveReduceBlur = reduceBlurOverride ?? cachedSystemReduceBlur
-        ringAnimator.setStyle(style, animated: deterministicTime == nil)
-        ringAnimator.setReduceBlur(effectiveReduceBlur, animated: deterministicTime == nil)
-
+        let isLive = (deterministicTime == nil)
+        ringAnimator.setStyle(style, animated: isLive)
+        ringAnimator.setReduceBlur(effectiveReduceBlur, animated: isLive)
         self.currentMode = mode
         self.deterministicTime = deterministicTime
         self.lastShakeNonce = shakeNonce
@@ -401,6 +417,13 @@ final class BiometricGlyphStageNSView: NSView {
             }
             return
         }
+        #else
+        _ = (reduceBlurOverride, deterministicTime, deterministicAnimator)
+        ringAnimator.setStyle(style, animated: true)
+        ringAnimator.setReduceBlur(cachedSystemReduceBlur, animated: true)
+        self.currentMode = mode
+        self.lastShakeNonce = shakeNonce
+        #endif
 
         if modeChanged {
             enterLiveMode(mode, from: previousMode)
@@ -409,8 +432,7 @@ final class BiometricGlyphStageNSView: NSView {
         }
 
         if shouldShake, let hostLayer = layer {
-            let built = LAUIShakeAnimationBuilder.apply(to: hostLayer, boundsWidth: glyphDiameter)
-            onShakeApplied?(built)
+            _ = LAUIShakeAnimationBuilder.apply(to: hostLayer, boundsWidth: glyphDiameter)
         }
     }
 
@@ -439,9 +461,14 @@ final class BiometricGlyphStageNSView: NSView {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.cachedSystemReduceBlur = Self.systemReduceBlurEnabled()
+                #if RECOGNIZEME_ISLAND_DRIVER
                 guard self.reduceBlurOverride == nil else { return }
+                let isLive = (self.deterministicTime == nil)
+                #else
+                let isLive = true
+                #endif
                 self.ringAnimator.setReduceBlur(self.cachedSystemReduceBlur, animated: true)
-                if self.deterministicTime == nil && self.currentMode != .hidden && !self.ringAnimator.isSettled {
+                if isLive && self.currentMode != .hidden && !self.ringAnimator.isSettled {
                     self.startLiveTimer()
                 }
             }
@@ -1133,7 +1160,11 @@ final class BiometricGlyphStageNSView: NSView {
         let clampedDelay = max(0.016, delaySeconds)
         let wake = Timer(timeInterval: clampedDelay, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
+                #if RECOGNIZEME_ISLAND_DRIVER
                 guard let self, self.currentMode == .carousel, self.deterministicTime == nil else { return }
+                #else
+                guard let self, self.currentMode == .carousel else { return }
+                #endif
                 self.carouselHoldWakeTimer = nil
                 let now = CACurrentMediaTime()
                 let elapsed = max(0.0, now - self.lastTickMediaTime)

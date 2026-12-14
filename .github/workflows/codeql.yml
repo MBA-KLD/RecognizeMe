@@ -55,50 +55,7 @@ jobs:
           LANG_NAME: actions
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import glob, json, os
-
-          sarif_dir = os.environ["SARIF_DIR"]
-          lang = os.environ["LANG_NAME"]
-          files = sorted(glob.glob(os.path.join(sarif_dir, "*.sarif")))
-          if not files:
-              print(f"No SARIF files generated for {lang} under {sarif_dir}")
-              raise SystemExit(0)
-
-          findings = []
-          for path in files:
-              with open(path, "r", encoding="utf-8") as f:
-                  data = json.load(f)
-              for run in data.get("runs", []):
-                  for res in run.get("results", []):
-                      rule_id = res.get("ruleId", "unknown")
-                      level = res.get("level", "warning")
-                      msg = (res.get("message") or {}).get("text", "").replace("\n", " ")
-                      locs = res.get("locations") or []
-                      loc_str = "unknown"
-                      if locs:
-                          phys = (locs[0].get("physicalLocation") or {})
-                          uri = (phys.get("artifactLocation") or {}).get("uri", "unknown")
-                          line = (phys.get("region") or {}).get("startLine", 0)
-                          loc_str = f"{uri}:{line}"
-                      findings.append((rule_id, level, loc_str, msg))
-
-          print(f"CodeQL ({lang}) SARIF results: {len(findings)} alert(s)")
-          for rule_id, level, loc_str, msg in findings:
-              print(f"  - [{level}] {rule_id} @ {loc_str}: {msg}")
-
-          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
-          if summary_path:
-              with open(summary_path, "a", encoding="utf-8") as out:
-                  out.write(f"### CodeQL ({lang}) — {len(findings)} alert(s)\n\n")
-                  if findings:
-                      out.write("| Rule | Level | Location | Message |\n| :--- | :--- | :--- | :--- |\n")
-                      for rule_id, level, loc_str, msg in findings:
-                          safe_msg = msg.replace("|", "\\|")
-                          out.write(f"| `{rule_id}` | `{level}` | `{loc_str}` | {safe_msg} |\n")
-                  else:
-                      out.write("No alerts reported.\n")
-          PY
+          python3 Tools/ci_summarize_sarif.py "$SARIF_DIR" "$LANG_NAME"
 
       - name: Cleanup SARIF directory
         if: always()
@@ -135,50 +92,7 @@ jobs:
           LANG_NAME: python
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import glob, json, os
-
-          sarif_dir = os.environ["SARIF_DIR"]
-          lang = os.environ["LANG_NAME"]
-          files = sorted(glob.glob(os.path.join(sarif_dir, "*.sarif")))
-          if not files:
-              print(f"No SARIF files generated for {lang} under {sarif_dir}")
-              raise SystemExit(0)
-
-          findings = []
-          for path in files:
-              with open(path, "r", encoding="utf-8") as f:
-                  data = json.load(f)
-              for run in data.get("runs", []):
-                  for res in run.get("results", []):
-                      rule_id = res.get("ruleId", "unknown")
-                      level = res.get("level", "warning")
-                      msg = (res.get("message") or {}).get("text", "").replace("\n", " ")
-                      locs = res.get("locations") or []
-                      loc_str = "unknown"
-                      if locs:
-                          phys = (locs[0].get("physicalLocation") or {})
-                          uri = (phys.get("artifactLocation") or {}).get("uri", "unknown")
-                          line = (phys.get("region") or {}).get("startLine", 0)
-                          loc_str = f"{uri}:{line}"
-                      findings.append((rule_id, level, loc_str, msg))
-
-          print(f"CodeQL ({lang}) SARIF results: {len(findings)} alert(s)")
-          for rule_id, level, loc_str, msg in findings:
-              print(f"  - [{level}] {rule_id} @ {loc_str}: {msg}")
-
-          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
-          if summary_path:
-              with open(summary_path, "a", encoding="utf-8") as out:
-                  out.write(f"### CodeQL ({lang}) — {len(findings)} alert(s)\n\n")
-                  if findings:
-                      out.write("| Rule | Level | Location | Message |\n| :--- | :--- | :--- | :--- |\n")
-                      for rule_id, level, loc_str, msg in findings:
-                          safe_msg = msg.replace("|", "\\|")
-                          out.write(f"| `{rule_id}` | `{level}` | `{loc_str}` | {safe_msg} |\n")
-                  else:
-                      out.write("No alerts reported.\n")
-          PY
+          python3 Tools/ci_summarize_sarif.py "$SARIF_DIR" "$LANG_NAME"
 
       - name: Cleanup SARIF directory
         if: always()
@@ -286,50 +200,7 @@ jobs:
           LANG_NAME: swift
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import glob, json, os
-
-          sarif_dir = os.environ["SARIF_DIR"]
-          lang = os.environ["LANG_NAME"]
-          files = sorted(glob.glob(os.path.join(sarif_dir, "*.sarif")))
-          if not files:
-              print(f"No SARIF files generated for {lang} under {sarif_dir}")
-              raise SystemExit(0)
-
-          findings = []
-          for path in files:
-              with open(path, "r", encoding="utf-8") as f:
-                  data = json.load(f)
-              for run in data.get("runs", []):
-                  for res in run.get("results", []):
-                      rule_id = res.get("ruleId", "unknown")
-                      level = res.get("level", "warning")
-                      msg = (res.get("message") or {}).get("text", "").replace("\n", " ")
-                      locs = res.get("locations") or []
-                      loc_str = "unknown"
-                      if locs:
-                          phys = (locs[0].get("physicalLocation") or {})
-                          uri = (phys.get("artifactLocation") or {}).get("uri", "unknown")
-                          line = (phys.get("region") or {}).get("startLine", 0)
-                          loc_str = f"{uri}:{line}"
-                      findings.append((rule_id, level, loc_str, msg))
-
-          print(f"CodeQL ({lang}) SARIF results: {len(findings)} alert(s)")
-          for rule_id, level, loc_str, msg in findings:
-              print(f"  - [{level}] {rule_id} @ {loc_str}: {msg}")
-
-          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
-          if summary_path:
-              with open(summary_path, "a", encoding="utf-8") as out:
-                  out.write(f"### CodeQL ({lang}) — {len(findings)} alert(s)\n\n")
-                  if findings:
-                      out.write("| Rule | Level | Location | Message |\n| :--- | :--- | :--- | :--- |\n")
-                      for rule_id, level, loc_str, msg in findings:
-                          safe_msg = msg.replace("|", "\\|")
-                          out.write(f"| `{rule_id}` | `{level}` | `{loc_str}` | {safe_msg} |\n")
-                  else:
-                      out.write("No alerts reported.\n")
-          PY
+          python3 Tools/ci_summarize_sarif.py "$SARIF_DIR" "$LANG_NAME"
 
       - name: Cleanup build workspace
         if: always()

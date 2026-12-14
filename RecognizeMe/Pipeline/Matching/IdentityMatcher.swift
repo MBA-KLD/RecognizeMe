@@ -141,17 +141,19 @@ nonisolated final class IdentityMatcher: Sendable {
         antiSpoofingEvaluator.recordModelUnavailableAudit(context: context)
     }
 
+    private static func resetOperationState(_ s: inout MatchState, activeOperationID: UUID?) {
+        s.activeOperationID = activeOperationID
+        s.rawQualityHistory.removeAll()
+        s.latenciesMs.removeAll()
+        s.lastResponse = nil
+        s.didReportFirstFace = false
+        s.lastAcceptedFrameTimestamp = nil
+        s.firstAbsenceTimestamp = nil
+        s.pendingApproachSettle = false
+    }
+
     func beginOperation(operationID: UUID) async throws {
-        state.withLock { s in
-            s.rawQualityHistory.removeAll()
-            s.latenciesMs.removeAll()
-            s.lastResponse = nil
-            s.didReportFirstFace = false
-            s.lastAcceptedFrameTimestamp = nil
-            s.firstAbsenceTimestamp = nil
-            s.pendingApproachSettle = false
-            s.activeOperationID = operationID
-        }
+        state.withLock { Self.resetOperationState(&$0, activeOperationID: operationID) }
         antiSpoofingEvaluator.reset()
         do {
             try await adjudicator.beginAuthenticationOperation(operationID: operationID)
@@ -312,21 +314,12 @@ nonisolated final class IdentityMatcher: Sendable {
         let detectionConf = Double(obs.confidence)
 
         let landmarks = FaceAligner.extractFivePoints(from: obs, imageWidth: image.width, imageHeight: image.height)
-        guard let alignedCrop = aligner.alignAndExtractGrayscale(
-            from: image,
-            targetSideLength: provider.inputSideLength,
-            precomputedObservation: obs,
-            precomputedFivePoints: landmarks
-        ) else {
-            return .noFace
-        }
 
-        // Extract unaligned 384x384 Rec.601 grayscale PAD crop strictly per REPORT.md §4.3
-        // (`expansion = 2.00`, `dyRatio = -0.15`, `minFaceWidthPx = 60`, zero padding, NO 5-point alignment).
-        let padCrop: GrayscaleFaceCrop?
-        let padDiagnosticsProvider: (@Sendable () -> AntiSpoofFrameDiagnostics)?
+        // Pre-validate unaligned 384x384 Rec.601 PAD crop bounds per REPORT.md §4.3 before running
+        // either model (`minFaceWidthPx = 60`, zero padding, NO 5-point alignment).
+        let padCropRect: CGRect?
         if antiSpoofingEvaluator.requiresLivenessCrop {
-            guard let padCropRect = AntiSpoofCropSpec.cropRect(
+            guard let rect = AntiSpoofCropSpec.cropRect(
                 visionBoundingBox: obs.boundingBox,
                 imageWidth: CGFloat(image.width),
                 imageHeight: CGFloat(image.height)
@@ -334,33 +327,73 @@ nonisolated final class IdentityMatcher: Sendable {
                 // Per REPORT.md §4.3: face width/height < 60 px -> skip frame cleanly (never pass degenerate crop).
                 return .noFace
             }
-            let extractedPadCrop = AntiSpoofCropExtractor.extractGrayscaleCrop(
-                from: image,
-                cropRectTopLeft: padCropRect,
-                targetSideLength: antiSpoofingEvaluator.livenessCropSideLength
-            )
-            padCrop = extractedPadCrop
-            if let extractedPadCrop {
-                let imgW = image.width
-                let imgH = image.height
-                let bbox = obs.boundingBox
-                padDiagnosticsProvider = {
-                    AntiSpoofCropExtractor.computeDiagnostics(
-                        imageWidth: imgW,
-                        imageHeight: imgH,
-                        visionBoundingBox: bbox,
-                        crop: extractedPadCrop
-                    )
-                }
-            } else {
-                padDiagnosticsProvider = nil
-            }
+            padCropRect = rect
         } else {
-            padCrop = nil
-            padDiagnosticsProvider = nil
+            padCropRect = nil
         }
 
-        let facePrint = try provider.extractFacePrint(from: alignedCrop)
+        // Overlap Branch B (384x384 PAD crop + AntiSpoof CoreML) concurrently with Branch A
+        // (112x112 alignment + ArcFace CoreML). Branch B is pure (no evaluator mutation or audit
+        // log write) until Branch A succeeds and the operation is confirmed still active.
+        struct PadBranchOutput: Sendable {
+            let evaluation: AntiSpoofingEvaluator.PrecomputedFrameEvaluation
+            let diagnosticsProvider: (@Sendable () -> AntiSpoofFrameDiagnostics)?
+        }
+        let padBranchTask: Task<PadBranchOutput, Never>?
+        if let padCropRect {
+            let evaluator = antiSpoofingEvaluator
+            let padSide = evaluator.livenessCropSideLength
+            let imgW = image.width
+            let imgH = image.height
+            let bbox = obs.boundingBox
+            padBranchTask = Task.detached(priority: .userInitiated) { () -> PadBranchOutput in
+                let extractedPadCrop = AntiSpoofCropExtractor.extractGrayscaleCrop(
+                    from: image,
+                    cropRectTopLeft: padCropRect,
+                    targetSideLength: padSide
+                )
+                let evaluation = evaluator.evaluateFrameLivenessPure(
+                    grayscaleCrop384: extractedPadCrop,
+                    landmarks: landmarks
+                )
+                let diagnosticsProvider: (@Sendable () -> AntiSpoofFrameDiagnostics)?
+                if let crop = extractedPadCrop {
+                    diagnosticsProvider = {
+                        AntiSpoofCropExtractor.computeDiagnostics(
+                            imageWidth: imgW,
+                            imageHeight: imgH,
+                            visionBoundingBox: bbox,
+                            crop: crop
+                        )
+                    }
+                } else {
+                    diagnosticsProvider = nil
+                }
+                return PadBranchOutput(evaluation: evaluation, diagnosticsProvider: diagnosticsProvider)
+            }
+        } else {
+            padBranchTask = nil
+        }
+
+        guard let alignedCrop = aligner.alignAndExtractGrayscale(
+            from: image,
+            targetSideLength: provider.inputSideLength,
+            precomputedObservation: obs,
+            precomputedFivePoints: landmarks
+        ) else {
+            padBranchTask?.cancel()
+            return .noFace
+        }
+
+        let facePrint: FacePrintOutput
+        do {
+            facePrint = try provider.extractFacePrint(from: alignedCrop)
+        } catch {
+            padBranchTask?.cancel()
+            throw error
+        }
+
+        let precomputedPad = await padBranchTask?.value
 
         let frameIndex: Int? = state.withLock { s in
             guard s.activeOperationID == operationID else { return nil }
@@ -370,12 +403,22 @@ nonisolated final class IdentityMatcher: Sendable {
         }
         guard let frameIndex else { return .noFace }
 
-        let antiSpoofStep = antiSpoofingEvaluator.ingestFrameDetailed(
-            embedding: facePrint.embedding,
-            landmarks: landmarks,
-            grayscaleCrop384: padCrop,
-            diagnosticsProvider: padDiagnosticsProvider
-        )
+        let antiSpoofStep: (sessionAccepted: Bool, frameLivePassed: Bool)
+        if let precomputedPad {
+            antiSpoofStep = antiSpoofingEvaluator.commitPrecomputedFrame(
+                precomputedPad.evaluation,
+                embedding: facePrint.embedding,
+                landmarks: landmarks,
+                diagnosticsProvider: precomputedPad.diagnosticsProvider
+            )
+        } else {
+            antiSpoofStep = antiSpoofingEvaluator.ingestFrameDetailed(
+                embedding: facePrint.embedding,
+                landmarks: landmarks,
+                grayscaleCrop384: nil,
+                diagnosticsProvider: nil
+            )
+        }
 
         let probeFrame = AdjudicationProbeFrame(
             operationID: operationID,
@@ -480,14 +523,7 @@ nonisolated final class IdentityMatcher: Sendable {
     func cancelOperation() async {
         let opID: UUID? = state.withLock { s in
             let existing = s.activeOperationID
-            s.activeOperationID = nil
-            s.rawQualityHistory.removeAll()
-            s.latenciesMs.removeAll()
-            s.lastResponse = nil
-            s.didReportFirstFace = false
-            s.lastAcceptedFrameTimestamp = nil
-            s.firstAbsenceTimestamp = nil
-            s.pendingApproachSettle = false
+            Self.resetOperationState(&s, activeOperationID: nil)
             return existing
         }
         antiSpoofingEvaluator.reset()

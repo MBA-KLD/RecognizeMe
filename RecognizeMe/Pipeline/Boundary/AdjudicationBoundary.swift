@@ -30,17 +30,6 @@ nonisolated enum UserIdentityConfidence: String, CaseIterable, Codable, Equatabl
     case unsureN
     case unknown
 
-    /// Ordered rank for discrete policy checks (`unknown = 0 ... certain = 4`).
-    var ordinalRank: Int {
-        switch self {
-        case .unknown: return 0
-        case .unsureN: return 1
-        case .unsure1: return 2
-        case .known:   return 3
-        case .certain: return 4
-        }
-    }
-
     /// Whether this discrete confidence tier qualifies as an identity match for convenience unlock.
     var meetsUnlockConfidenceBar: Bool {
         self == .certain
@@ -140,9 +129,6 @@ nonisolated enum UnlockBlockReason: String, Codable, Equatable, Hashable, Sendab
     case lockedOut
     case lowAssurance
     case noSecret
-    case noUnlockChannel
-    case malformedIdentity
-    case antiSpoofRace
     case vaultError
 }
 
@@ -182,17 +168,6 @@ nonisolated enum ReauthTimeoutPolicy: Equatable, Sendable {
     var isEnabled: Bool {
         if case .enabled = self { return true }
         return false
-    }
-
-    var configuredTimeoutSeconds: TimeInterval? {
-        switch self {
-        case .uninitialized:
-            return nil
-        case .disabled:
-            return 0.0
-        case .enabled(let seconds):
-            return seconds
-        }
     }
 }
 
@@ -238,7 +213,6 @@ nonisolated enum OperationOutcome: Equatable, Sendable {
 
 /// Unavailable lookup states (all fail-closed).
 nonisolated enum OutcomeUnavailable: Error, Equatable, Sendable {
-    case adjudicatorUnreachable(cause: String)
     case notRecorded
     case inFlight
 }
@@ -365,10 +339,6 @@ nonisolated struct FaceEnrollmentTarget: Equatable, Hashable, Sendable {
 
     var isAlternate: Bool {
         role == .alternate
-    }
-
-    var isReplacement: Bool {
-        replacingUserID != nil
     }
 }
 

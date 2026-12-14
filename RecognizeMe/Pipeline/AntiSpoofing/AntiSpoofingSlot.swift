@@ -61,8 +61,6 @@ nonisolated protocol AntiSpoofingModelProvider: AnyObject, Sendable {
 
 /// Quorum configuration for multi-frame liveness and temporal consistency checks.
 nonisolated struct LivenessQuorumConfiguration: Equatable, Sendable {
-    var maxFrames: Int = 8
-    var minLiveFramesToDecide: Int = 3
     /// Deployed Platt-calibrated `log_cosine` median threshold (`τ = 0.5300`, val EER calibration point).
     var scoreThreshold: Float = AntiSpoofModelManifest.defaultDeploymentThreshold
     /// Minimum inter-frame embedding self-consistency (`cosine >= 0.45`) across consecutive live frames
@@ -177,10 +175,6 @@ nonisolated final class AntiSpoofingEvaluator: Sendable {
         modelProvider?.inputSideLength ?? AntiSpoofCropSpec.targetSize
     }
 
-    var activeModelVersion: String? {
-        modelProvider?.modelVersion
-    }
-
     func reset() {
         state.withLock { s in
             s.generation &+= 1
@@ -229,38 +223,36 @@ nonisolated final class AntiSpoofingEvaluator: Sendable {
         ).sessionAccepted
     }
 
-    /// Ingests a probe frame and returns BOTH:
-    ///   - `sessionAccepted`: whether session-level collection continues (`true` so multi-frame median
-    ///     PAD decides in `evaluateVerdict`, keeping existing session anti-spoof semantics intact).
-    ///   - `frameLivePassed`: per-frame neural PAD result (`logCosine >= config.scoreThreshold` with no
-    ///     crop/inference error), used by template evolution to gate individual candidate frames.
-    func ingestFrameDetailed(
-        embedding: [Float],
-        landmarks: FivePointFaceLandmarks?,
-        grayscaleCrop384: GrayscaleFaceCrop? = nil,
-        diagnostics: AntiSpoofFrameDiagnostics? = nil,
-        diagnosticsProvider: (@Sendable () -> AntiSpoofFrameDiagnostics)? = nil
-    ) -> (sessionAccepted: Bool, frameLivePassed: Bool) {
-        let startGeneration = state.withLock { $0.generation }
+    /// Result of pure off-lock neural PAD inference, ready to be committed into session state
+    /// only after the concurrent FacePrint branch succeeds for the same frame and operation.
+    nonisolated struct PrecomputedFrameEvaluation: Sendable {
+        fileprivate let startGeneration: UInt64
+        fileprivate let modelAvailable: Bool
+        fileprivate let modelVersion: String?
+        fileprivate let logCosine: Float?
+        fileprivate let rawScore: Float?
+        fileprivate let failureEvent: String?
+        fileprivate let failureDetail: String?
+    }
 
+    /// Runs the neural PAD model purely without mutating evaluator state or writing audit logs yet,
+    /// enabling `IdentityMatcher` to overlap 384x384 PAD crop + CoreML inference concurrently with
+    /// 112x112 face alignment + ArcFace CoreML inference while keeping fail-closed semantics identical.
+    func evaluateFrameLivenessPure(
+        grayscaleCrop384: GrayscaleFaceCrop?,
+        landmarks: FivePointFaceLandmarks?
+    ) -> PrecomputedFrameEvaluation {
+        let startGeneration = state.withLock { $0.generation }
         guard let provider = modelProvider, provider.isAvailable else {
-            let shouldAudit: Bool = state.withLock { s in
-                guard s.generation == startGeneration else { return false }
-                s.frames.append(FrameSample(embedding: embedding, landmarks: landmarks))
-                s.hasModelFailure = true
-                if s.firstModelFailureDetail == nil {
-                    s.firstModelFailureDetail = "Neural PAD model provider is unavailable."
-                }
-                if !s.loggedUnavailableForGeneration {
-                    s.loggedUnavailableForGeneration = true
-                    return true
-                }
-                return false
-            }
-            if shouldAudit {
-                recordModelUnavailableAudit(context: "ingestFrame called without an available neural PAD model.")
-            }
-            return (sessionAccepted: true, frameLivePassed: false)
+            return PrecomputedFrameEvaluation(
+                startGeneration: startGeneration,
+                modelAvailable: false,
+                modelVersion: nil,
+                logCosine: nil,
+                rawScore: nil,
+                failureEvent: nil,
+                failureDetail: nil
+            )
         }
 
         var evaluatedLogCosine: Float? = nil
@@ -294,22 +286,61 @@ nonisolated final class AntiSpoofingEvaluator: Sendable {
             failureDetail = "Missing 384x384 PAD grayscale crop for active neural model."
         }
 
-        if let event = failureEvent, let detail = failureDetail {
+        return PrecomputedFrameEvaluation(
+            startGeneration: startGeneration,
+            modelAvailable: true,
+            modelVersion: provider.modelVersion,
+            logCosine: evaluatedLogCosine,
+            rawScore: evaluatedRawScore,
+            failureEvent: failureEvent,
+            failureDetail: failureDetail
+        )
+    }
+
+    /// Commits a `PrecomputedFrameEvaluation` into session state and writes any fail-closed audit log.
+    func commitPrecomputedFrame(
+        _ evaluation: PrecomputedFrameEvaluation,
+        embedding: [Float],
+        landmarks: FivePointFaceLandmarks?,
+        diagnostics: AntiSpoofFrameDiagnostics? = nil,
+        diagnosticsProvider: (@Sendable () -> AntiSpoofFrameDiagnostics)? = nil
+    ) -> (sessionAccepted: Bool, frameLivePassed: Bool) {
+        if !evaluation.modelAvailable {
+            let shouldAudit: Bool = state.withLock { s in
+                guard s.generation == evaluation.startGeneration else { return false }
+                s.frames.append(FrameSample(embedding: embedding, landmarks: landmarks))
+                s.hasModelFailure = true
+                if s.firstModelFailureDetail == nil {
+                    s.firstModelFailureDetail = "Neural PAD model provider is unavailable."
+                }
+                if !s.loggedUnavailableForGeneration {
+                    s.loggedUnavailableForGeneration = true
+                    return true
+                }
+                return false
+            }
+            if shouldAudit {
+                recordModelUnavailableAudit(context: "ingestFrame called without an available neural PAD model.")
+            }
+            return (sessionAccepted: true, frameLivePassed: false)
+        }
+
+        if let event = evaluation.failureEvent, let detail = evaluation.failureDetail {
             AntiSpoofAuditLog.record(
                 event: event,
-                modelVersion: provider.modelVersion,
+                modelVersion: evaluation.modelVersion,
                 detail: detail,
                 fileURL: auditLogURL
             )
         }
 
         let frameLivePassed: Bool = {
-            guard let logCosine = evaluatedLogCosine, failureEvent == nil else { return false }
+            guard let logCosine = evaluation.logCosine, evaluation.failureEvent == nil else { return false }
             return logCosine >= config.scoreThreshold
         }()
 
         state.withLock { s in
-            guard s.generation == startGeneration else { return }
+            guard s.generation == evaluation.startGeneration else { return }
             s.frames.append(FrameSample(embedding: embedding, landmarks: landmarks))
             if let diagnostics {
                 s.frameDiagnostics.append(diagnostics)
@@ -317,18 +348,40 @@ nonisolated final class AntiSpoofingEvaluator: Sendable {
             } else if let diagnosticsProvider {
                 s.lastDeferredDiagnostics = diagnosticsProvider
             }
-            if let logCosine = evaluatedLogCosine, let rawScore = evaluatedRawScore {
+            if let logCosine = evaluation.logCosine, let rawScore = evaluation.rawScore {
                 s.modelLogCosineScores.append(logCosine)
                 s.modelRawScores.append(rawScore)
             } else {
                 s.hasModelFailure = true
                 if s.firstModelFailureDetail == nil {
-                    s.firstModelFailureDetail = failureDetail ?? "Neural PAD inference error."
+                    s.firstModelFailureDetail = evaluation.failureDetail ?? "Neural PAD inference error."
                 }
             }
         }
 
         return (sessionAccepted: true, frameLivePassed: frameLivePassed)
+    }
+
+    /// Ingests a probe frame and returns BOTH:
+    ///   - `sessionAccepted`: whether session-level collection continues (`true` so multi-frame median
+    ///     PAD decides in `evaluateVerdict`, keeping existing session anti-spoof semantics intact).
+    ///   - `frameLivePassed`: per-frame neural PAD result (`logCosine >= config.scoreThreshold` with no
+    ///     crop/inference error), used by template evolution to gate individual candidate frames.
+    func ingestFrameDetailed(
+        embedding: [Float],
+        landmarks: FivePointFaceLandmarks?,
+        grayscaleCrop384: GrayscaleFaceCrop? = nil,
+        diagnostics: AntiSpoofFrameDiagnostics? = nil,
+        diagnosticsProvider: (@Sendable () -> AntiSpoofFrameDiagnostics)? = nil
+    ) -> (sessionAccepted: Bool, frameLivePassed: Bool) {
+        let evaluation = evaluateFrameLivenessPure(grayscaleCrop384: grayscaleCrop384, landmarks: landmarks)
+        return commitPrecomputedFrame(
+            evaluation,
+            embedding: embedding,
+            landmarks: landmarks,
+            diagnostics: diagnostics,
+            diagnosticsProvider: diagnosticsProvider
+        )
     }
 
     /// Evaluates the collected multi-frame sequence using BOTH:

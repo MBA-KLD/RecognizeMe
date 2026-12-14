@@ -57,9 +57,6 @@ nonisolated struct LockScreenIslandMetrics: Equatable, Sendable {
 
     /// Symmetric extra width added to hardware notch in lock-pill state (`+74 pt` -> `253 pt` on 179 pt notch).
     let lockPillExtraWidth: CGFloat
-    /// Extra width & height added in desktop expanded state (`+166 pt` -> `345 pt`, `+143 pt` -> `175 pt`).
-    let expandedModalExtraWidth: CGFloat
-    let expandedModalExtraHeight: CGFloat
 
     /// Collapsed / resting footprint: exact system notch width x height (`179 x 32` on this Mac),
     /// with top shoulder `rTop = 5.0` (`topExt = 7.643 pt/side`) and bottom `rBot = 10.0` (curvature `20.85 pt`).
@@ -68,16 +65,7 @@ nonisolated struct LockScreenIslandMetrics: Equatable, Sendable {
     let retractedBottomCornerRadius: CGFloat
     let retractedEarRadius: CGFloat
 
-    /// Lock-screen pill footprint (`notchW + 74` shared by idle and active authentication states):
-    /// `253 x 32` body on a 179 pt notch, top shoulder `rTop = 8.0` (`topExt = 12.229 pt/side`),
-    /// bottom continuous corner `rBot = 11.5` (curvature `23.98 pt`).
-    let idleBodyWidth: CGFloat
-    let idleHeight: CGFloat
-    let idleWingWidth: CGFloat
-    let idleBottomCornerRadius: CGFloat
-    let idleEarRadius: CGFloat
-
-    /// Lock pill active authentication dimensions (identical to lock pill `253 x 32` — zero failure/auth container bounce).
+    /// Lock-screen pill dimensions (`253 x 32` on a 179 pt notch — zero failure/auth container bounce).
     let expandedBodyWidth: CGFloat
     let expandedHeight: CGFloat
     let expandedWingWidth: CGFloat
@@ -101,12 +89,6 @@ nonisolated struct LockScreenIslandMetrics: Equatable, Sendable {
 
     /// Standard borderless `NSPanel` frame anchored to top-center of the target display for lockscreen mode (`<= 96 pt` tall).
     let panelWindowFrame: CGRect
-    /// Larger borderless `NSPanel` frame anchored to top-center used only when rendering expanded (`345 x 175`) transitions.
-    let expandedPanelWindowFrame: CGRect
-
-    /// Extra transparent headroom around the lock pill inside `panelWindowFrame`.
-    let horizontalWindowPadding: CGFloat
-    let bottomWindowPadding: CGFloat
 
     /// Remembers built-in display IDs that have reported physical-notch safe-area + auxiliary geometry
     /// during this process lifetime so transient `safeAreaInsets.top == 0` ticks during lock/wake never
@@ -288,10 +270,6 @@ nonisolated struct LockScreenIslandMetrics: Equatable, Sendable {
         let lockBodyW = notchWidth + lockPillExtraWidth
         let lockWingW = lockPillExtraWidth * 0.5 // 37.0 pt per side
 
-        // Expanded modal dimensions relative to hardware notch (179+166 = 345, 32+143 = 175).
-        let expandedExtraW: CGFloat = 166.0
-        let expandedExtraH: CGFloat = 143.0
-
         // Exact Apple continuous-corner radii verified against `lock_rest_tag.ndjson` & `radius3_lock_rest.tsv`:
         let collapsedTopR = 5.0 * hScale
         let collapsedBottomR = 10.0 * hScale
@@ -322,13 +300,6 @@ nonisolated struct LockScreenIslandMetrics: Equatable, Sendable {
         let winX = round((anchorCenterX - winW * 0.5) * pixelScale) / pixelScale
         let winY = screenFrame.maxY - winH
 
-        // Expanded panel window frame (fits 345x175 + 9% peak overshoot 360x188 + shoulders + headroom).
-        let expPeakW = notchWidth + expandedExtraW * 1.12 + 64.0 + horizPad * 2.0
-        let expWinW = ceil(expPeakW).truncatingRemainder(dividingBy: 2.0) == 0 ? ceil(expPeakW) : ceil(expPeakW) + 1.0
-        let expWinH = ceil(notchHeight + expandedExtraH * 1.12 + bottomPad)
-        let expWinX = round((anchorCenterX - expWinW * 0.5) * pixelScale) / pixelScale
-        let expWinY = screenFrame.maxY - expWinH
-
         return LockScreenIslandMetrics(
             anchorMode: .physicalNotch,
             screenFrame: screenFrame,
@@ -337,17 +308,10 @@ nonisolated struct LockScreenIslandMetrics: Equatable, Sendable {
             notchHeight: notchHeight,
             topEdgeInset: 0.0,
             lockPillExtraWidth: lockPillExtraWidth,
-            expandedModalExtraWidth: expandedExtraW,
-            expandedModalExtraHeight: expandedExtraH,
             retractedBodyWidth: notchWidth,
             retractedHeight: notchHeight,
             retractedBottomCornerRadius: collapsedBottomR,
             retractedEarRadius: collapsedTopR,
-            idleBodyWidth: lockBodyW,
-            idleHeight: notchHeight,
-            idleWingWidth: lockWingW,
-            idleBottomCornerRadius: lockBottomR,
-            idleEarRadius: lockTopR,
             expandedBodyWidth: lockBodyW,
             expandedHeight: notchHeight,
             expandedWingWidth: lockWingW,
@@ -358,10 +322,7 @@ nonisolated struct LockScreenIslandMetrics: Equatable, Sendable {
             lockLeftInset: lockLeftInset,
             biometricGlyphSize: glyphSize,
             biometricRightInset: rightInset,
-            panelWindowFrame: CGRect(x: winX, y: winY, width: winW, height: winH),
-            expandedPanelWindowFrame: CGRect(x: expWinX, y: expWinY, width: expWinW, height: expWinH),
-            horizontalWindowPadding: horizPad,
-            bottomWindowPadding: bottomPad
+            panelWindowFrame: CGRect(x: winX, y: winY, width: winW, height: winH)
         )
     }
 
@@ -372,11 +333,7 @@ nonisolated struct LockScreenIslandMetrics: Equatable, Sendable {
     ) -> LockScreenIslandMetrics {
         let topInset: CGFloat = 10.0
         let spacerW: CGFloat = 24.0
-        let idleWing: CGFloat = 32.0
         let expandedWing: CGFloat = 40.0
-
-        let idleBodyW = spacerW + idleWing * 2.0
-        let idleH: CGFloat = 32.0
 
         let expandedBodyW = spacerW + expandedWing * 2.0
         let expandedH: CGFloat = 34.0
@@ -399,17 +356,10 @@ nonisolated struct LockScreenIslandMetrics: Equatable, Sendable {
             notchHeight: 0.0,
             topEdgeInset: topInset,
             lockPillExtraWidth: expandedBodyW - 56.0,
-            expandedModalExtraWidth: 166.0,
-            expandedModalExtraHeight: 143.0,
             retractedBodyWidth: 56.0,
             retractedHeight: 14.0,
             retractedBottomCornerRadius: 7.0,
             retractedEarRadius: 0.0,
-            idleBodyWidth: idleBodyW,
-            idleHeight: idleH,
-            idleWingWidth: idleWing,
-            idleBottomCornerRadius: idleH * 0.5,
-            idleEarRadius: 0.0,
             expandedBodyWidth: expandedBodyW,
             expandedHeight: expandedH,
             expandedWingWidth: expandedWing,
@@ -420,10 +370,7 @@ nonisolated struct LockScreenIslandMetrics: Equatable, Sendable {
             lockLeftInset: 10.0,
             biometricGlyphSize: 18.5,
             biometricRightInset: 10.5,
-            panelWindowFrame: panelRect,
-            expandedPanelWindowFrame: panelRect,
-            horizontalWindowPadding: horizPad,
-            bottomWindowPadding: bottomPad
+            panelWindowFrame: panelRect
         )
     }
 }

@@ -407,7 +407,8 @@ if python3 "$ROOT/Packaging/verify_sparkle_appcast.py" \
     exit 1
 fi
 
-python3 -B "$ROOT/Tools/SparkleUpdateVerification/verify_feed_properties.py" "$APPCAST_1" "$WORK_DIR"
+python3 -B "$ROOT/Tools/SparkleUpdateVerification/verify_feed_properties.py" \
+    "$APPCAST_1" "$WORK_DIR" "$SIGN_UPDATE" "${EPHEMERAL_PRIV_FILE:-}" "$EXPECTED_PUB_KEY"
 
 # Tamper tests: 1-byte mutation to PKG or appcast.xml MUST fail EdDSA verification!
 SIG_STABLE_2="$(python3 -c 'import re, sys; m=re.search(r"sparkle:edSignature=\"([^\"]+)\"", open(sys.argv[1]).read()); print(m.group(1))' "$APPCAST_4")"

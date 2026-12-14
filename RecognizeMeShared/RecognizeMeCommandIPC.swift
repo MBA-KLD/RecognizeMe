@@ -659,20 +659,7 @@ nonisolated final class RecognizeMeCommandServer: Sendable {
     }
 
     private static func writeReply(_ text: String, to fd: Int32) {
-        let bytes = Array(text.utf8)
-        bytes.withUnsafeBufferPointer { buf in
-            guard let base = buf.baseAddress else { return }
-            var written = 0
-            while written < buf.count {
-                let n = write(fd, base.advanced(by: written), buf.count - written)
-                if n < 0 {
-                    if errno == EINTR { continue }
-                    return
-                }
-                if n == 0 { return }
-                written += n
-            }
-        }
+        try? RecognizeMeSecureFileIO.writeAll(fd: fd, data: Data(text.utf8))
     }
 }
 
@@ -735,21 +722,9 @@ nonisolated enum RecognizeMeCommandClient {
         }
         guard connected == 0 else { return .connectionFailed }
 
-        let wroteAll: Bool = payload.withUnsafeBytes { rawBuf in
-            guard let base = rawBuf.baseAddress else { return false }
-            var totalSent = 0
-            while totalSent < rawBuf.count {
-                let n = write(fd, base.advanced(by: totalSent), rawBuf.count - totalSent)
-                if n < 0 {
-                    if errno == EINTR { continue }
-                    return false
-                }
-                if n == 0 { return false }
-                totalSent += n
-            }
-            return true
+        guard (try? RecognizeMeSecureFileIO.writeAll(fd: fd, data: payload)) != nil else {
+            return .replyUnavailable
         }
-        guard wroteAll else { return .replyUnavailable }
 
         var replyData = Data()
         var chunk = [UInt8](repeating: 0, count: 16)

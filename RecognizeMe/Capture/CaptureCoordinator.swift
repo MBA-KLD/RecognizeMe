@@ -44,11 +44,6 @@ final class CaptureCoordinator {
     var notchMetrics: NotchPanelMetrics = .resolve(for: nil)
     var externalCameraIdentity: CameraDeviceIdentity? = nil
 
-    /// True only when running an explicit `RECOGNIZEME_DEMO_SCENARIO` without a live camera feed.
-    var showsSimulatedCameraBackdrop: Bool = false
-    /// Controls demo backdrop face silhouette visibility during `ring_verification` demo.
-    var simulatedFacePresent: Bool = true
-
     var language: AppLocaleOverride? = nil
     /// Target face slot for the current/upcoming enrollment session (Primary or Alternate, new or in-place replace).
     var enrollmentTarget: FaceEnrollmentTarget = .newPrimary
@@ -219,7 +214,6 @@ final class CaptureCoordinator {
         notchMetrics = NotchPanelMetrics.resolve(for: targetScreen)
 
         // Reset capture visual & bucket state before camera startup.
-        showsSimulatedCameraBackdrop = false
         previewLayer = nil
         hasLiveCameraFrame = false
         previewFollowDriver.reset()
@@ -379,12 +373,7 @@ final class CaptureCoordinator {
             }
             engine.forceComplete()
         } else {
-            #if DEBUG
-            // Fallback for standalone demo preview (`RECOGNIZEME_DEMO_SCENARIO=timeout`) without a live session.
-            runFewerAnglesCompletionChoreography(runID: runID)
-            #else
             step = .failed(.cameraUnavailable)
-            #endif
         }
     }
 
@@ -614,7 +603,6 @@ final class CaptureCoordinator {
             ?? NSScreen.screens.first
         notchMetrics = NotchPanelMetrics.resolve(for: targetScreen)
 
-        showsSimulatedCameraBackdrop = false
         previewLayer = nil
         hasLiveCameraFrame = false
         previewFollowDriver.reset()

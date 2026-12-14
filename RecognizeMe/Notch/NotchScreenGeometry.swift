@@ -54,11 +54,6 @@ struct NotchPanelMetrics: Equatable, Sendable {
     let shadowHorizontalPadding: CGFloat
     let shadowBottomPadding: CGFloat
 
-    /// Maximum horizontal width of the SwiftUI NotchPanelShape (body + 2 * earRadius).
-    var expandedTotalShapeWidth: CGFloat {
-        expandedBodyWidth + expandedEarRadius * 2.0
-    }
-
     @MainActor
     static func resolve(for screen: NSScreen?) -> NotchPanelMetrics {
         let targetScreen = LockScreenIslandMetrics.preferredTargetScreen(explicit: screen)
@@ -130,45 +125,6 @@ struct NotchPanelMetrics: Equatable, Sendable {
             panelWindowFrame: CGRect(x: windowOriginX, y: windowOriginY, width: windowWidth, height: windowHeight),
             shadowHorizontalPadding: shadowHorizontalPadding,
             shadowBottomPadding: shadowBottomPadding
-        )
-    }
-
-    /// Reference metrics matching a 14" MacBook Pro notch for SwiftUI Previews & offscreen snapshot rendering.
-    static var previewNotchedMacBook: NotchPanelMetrics {
-        let screenFrame = CGRect(x: 0, y: 0, width: 1470, height: 956)
-        let expandedBodyWidth: CGFloat = 320.0
-        let expandedEarRadius: CGFloat = 14.0
-        let topCameraClearance: CGFloat = 42.0
-        let previewSize: CGFloat = 276.0
-        let guidanceAreaHeight: CGFloat = 68.0
-        let expandedHeight = topCameraClearance + previewSize + 14.0 + guidanceAreaHeight + 18.0
-        let shadowH: CGFloat = 28.0
-        let shadowB: CGFloat = 36.0
-        let winW = expandedBodyWidth + expandedEarRadius * 2.0 + shadowH * 2.0
-        let winH = expandedHeight + shadowB
-        return NotchPanelMetrics(
-            anchorKind: .physicalNotch,
-            screenFrame: screenFrame,
-            collapsedWidth: 179.0,
-            collapsedHeight: 32.0,
-            collapsedBottomCornerRadius: 10.0,
-            collapsedEarRadius: 6.0,
-            expandedBodyWidth: expandedBodyWidth,
-            expandedHeight: expandedHeight,
-            expandedBottomCornerRadius: 34.0,
-            expandedEarRadius: expandedEarRadius,
-            topCameraClearance: topCameraClearance,
-            previewSize: previewSize,
-            previewCornerRadius: 28.0,
-            guidanceAreaHeight: guidanceAreaHeight,
-            panelWindowFrame: CGRect(
-                x: round(screenFrame.midX - winW * 0.5),
-                y: screenFrame.maxY - winH,
-                width: winW,
-                height: winH
-            ),
-            shadowHorizontalPadding: shadowH,
-            shadowBottomPadding: shadowB
         )
     }
 }

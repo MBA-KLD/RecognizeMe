@@ -922,7 +922,11 @@ actor UnlockAdjudicator: UnlockAdjudicating {
     }
 
     func syncState() async -> AdjudicatorReadinessState {
-        ensureLoaded()
+        await syncState(retryUnavailable: false)
+    }
+
+    func syncState(retryUnavailable: Bool) async -> AdjudicatorReadinessState {
+        ensureLoaded(retryUnavailable: retryUnavailable)
         return readiness(at: nowProvider(), monotonicNow: currentMonotonicSeconds(), recordMetricIfExpired: true)
     }
 
@@ -1249,6 +1253,30 @@ actor UnlockAdjudicator: UnlockAdjudicating {
         //   5. Score band: `[grayZoneLowerBoundCosine, unlockThreshold)` (`[0.35, 0.518)`):
         //      - `>= unlockThreshold`: discard (`scoreAboveUnlockThreshold` — already unlockable, skip learning)
         //      - `< grayZoneLowerBoundCosine`: discard (too far — prevents mislabeling and poisoning)
+        let candidateFrame: BufferedCandidateFrame? = {
+            guard let bestUserID = frameBestUserID,
+                  let pose = frame.poseDirection,
+                  let detConf = frame.detectionConfidence,
+                  let capQuality = frame.captureQuality else {
+                return nil
+            }
+            return BufferedCandidateFrame(
+                targetUserID: bestUserID,
+                poseDirection: pose,
+                unitEmbedding: probeUnit,
+                rawQualityScore: frame.rawQualityScore,
+                detectionConfidence: detConf,
+                captureQuality: capQuality,
+                bestRawSimilarity: frameBestSim,
+                winningSource: frameBestSource,
+                frameIndex: frame.frameIndex,
+                antiSpoofingFramePassed: frame.antiSpoofingFramePassed,
+                perFrameLivenessPassed: perFrameLive,
+                isExtremePose: frame.isExtremePose,
+                detectedFaceCount: frame.detectedFaceCount
+            )
+        }()
+
         if var window = op.updateWindow, !window.isInvalidated {
             if !perFrameLive {
                 window.discardedPerFrameLivenessCount += 1
@@ -1258,10 +1286,7 @@ actor UnlockAdjudicator: UnlockAdjudicating {
                         || (frame.detectionConfidence ?? -1.0) < evolutionPolicy.minDetectionConfidence
                         || (frame.captureQuality ?? -1.0) < evolutionPolicy.minCaptureQuality {
                 window.discardedQualityOrPoseCount += 1
-            } else if let bestUserID = frameBestUserID,
-                      let pose = frame.poseDirection,
-                      let detConf = frame.detectionConfidence,
-                      let capQuality = frame.captureQuality {
+            } else if let candidateFrame {
                 let unlockThreshold = activeCalibrator.document.tierThresholds.certainMinCosine
                 let grayZoneLower = evolutionPolicy.grayZoneLowerBoundCosine
                 if frameBestSim >= unlockThreshold {
@@ -1269,25 +1294,7 @@ actor UnlockAdjudicator: UnlockAdjudicating {
                 } else if frameBestSim < grayZoneLower {
                     window.discardedBelowGrayZoneCount += 1
                 } else {
-                    Self.appendBounded(
-                        BufferedCandidateFrame(
-                            targetUserID: bestUserID,
-                            poseDirection: pose,
-                            unitEmbedding: probeUnit,
-                            rawQualityScore: frame.rawQualityScore,
-                            detectionConfidence: detConf,
-                            captureQuality: capQuality,
-                            bestRawSimilarity: frameBestSim,
-                            winningSource: frameBestSource,
-                            frameIndex: frame.frameIndex,
-                            antiSpoofingFramePassed: frame.antiSpoofingFramePassed,
-                            perFrameLivenessPassed: perFrameLive,
-                            isExtremePose: frame.isExtremePose,
-                            detectedFaceCount: frame.detectedFaceCount
-                        ),
-                        to: &window.candidates,
-                        maxCount: perOpBufferCap
-                    )
+                    Self.appendBounded(candidateFrame, to: &window.candidates, maxCount: perOpBufferCap)
                 }
             }
             op.updateWindow = window
@@ -1307,29 +1314,8 @@ actor UnlockAdjudicator: UnlockAdjudicating {
         // and the camera source allows automatic `inferredDynamic` donations).
         if evolutionPolicy.evolutionEnabled,
            op.allowsInferredDynamicDonation,
-           let bestUserID = frameBestUserID,
-           let pose = frame.poseDirection,
-           let detConf = frame.detectionConfidence,
-           let capQuality = frame.captureQuality {
-            Self.appendBounded(
-                BufferedCandidateFrame(
-                    targetUserID: bestUserID,
-                    poseDirection: pose,
-                    unitEmbedding: probeUnit,
-                    rawQualityScore: frame.rawQualityScore,
-                    detectionConfidence: detConf,
-                    captureQuality: capQuality,
-                    bestRawSimilarity: frameBestSim,
-                    winningSource: frameBestSource,
-                    frameIndex: frame.frameIndex,
-                    antiSpoofingFramePassed: frame.antiSpoofingFramePassed,
-                    perFrameLivenessPassed: perFrameLive,
-                    isExtremePose: frame.isExtremePose,
-                    detectedFaceCount: frame.detectedFaceCount
-                ),
-                to: &op.donationFrames,
-                maxCount: perOpBufferCap
-            )
+           let candidateFrame {
+            Self.appendBounded(candidateFrame, to: &op.donationFrames, maxCount: perOpBufferCap)
         }
 
         // Aggregate per-user raw similarities across frames evaluated so far (mean over quorum frames).

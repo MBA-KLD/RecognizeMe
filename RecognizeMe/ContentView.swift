@@ -16,9 +16,6 @@ import SwiftUI
 
 struct ContentView: View {
     @Bindable var coordinator: CaptureCoordinator
-    #if DEBUG
-    @State private var didApplyDemoScenario = false
-    #endif
 
     init(coordinator: CaptureCoordinator) {
         self.coordinator = coordinator
@@ -117,47 +114,62 @@ struct ContentView: View {
                 .transition(.opacity)
 
             case .completed(let usedFewerAngles):
-                EnrollmentCompleteView(
-                    usedFewerAngles: usedFewerAngles,
-                    language: coordinator.language,
-                    isAlternateFace: coordinator.enrollmentTarget.isAlternate,
-                    onDone: {
-                        let win = coordinator.hostAppWindow ?? NSApplication.shared.keyWindow
-                        coordinator.shutdown()
-                        win?.close()
-                    },
-                    onSetUpAgain: {
-                        coordinator.setUpAgainForCurrentRole()
-                    }
+                EnrollmentOutcomeView(
+                    icon: .completedFace,
+                    title: CaptureStrings.completedTitle(language: coordinator.language, isAlternate: coordinator.enrollmentTarget.isAlternate),
+                    message: CaptureStrings.completedMessage(
+                        usedFewerAngles: usedFewerAngles,
+                        language: coordinator.language,
+                        isAlternate: coordinator.enrollmentTarget.isAlternate
+                    ),
+                    actions: [
+                        .init(id: 0, title: CaptureStrings.doneButtonTitle(language: coordinator.language), isProminent: true) {
+                            let win = coordinator.hostAppWindow ?? NSApplication.shared.keyWindow
+                            coordinator.shutdown()
+                            win?.close()
+                        },
+                        .init(id: 1, title: CaptureStrings.setUpAgainButtonTitle(language: coordinator.language), isProminent: false) {
+                            coordinator.setUpAgainForCurrentRole()
+                        },
+                    ]
                 )
                 .transition(.opacity)
 
             case .cardinalTimeout:
-                CardinalPosesTimeoutView(
-                    language: coordinator.language,
-                    onTryAgain: {
-                        coordinator.startCapture()
-                    },
-                    onContinueWithFewerAngles: {
-                        coordinator.continueWithFewerAngles()
-                    },
-                    onCancel: {
-                        coordinator.returnToTutorial(.welcome)
-                    }
+                EnrollmentOutcomeView(
+                    icon: .restingFace,
+                    title: CaptureStrings.timeoutTitle(language: coordinator.language),
+                    message: CaptureStrings.cardinalTimeoutMessage(language: coordinator.language),
+                    buttonSpacing: 12,
+                    buttonsTopPadding: 20,
+                    actions: [
+                        .init(id: 0, title: CaptureStrings.tryAgainButtonTitle(language: coordinator.language), isProminent: true) {
+                            coordinator.startCapture()
+                        },
+                        .init(id: 1, title: CaptureStrings.continueWithFewerAnglesButtonTitle(language: coordinator.language), isProminent: false) {
+                            coordinator.continueWithFewerAngles()
+                        },
+                        .init(id: 2, title: CaptureStrings.cancelButtonTitle(language: coordinator.language), isProminent: false) {
+                            coordinator.returnToTutorial(.welcome)
+                        },
+                    ]
                 )
                 .transition(.opacity)
 
             case .failed(let reason):
-                EnrollmentFailureView(
-                    reason: reason,
-                    showsCameraIcon: reason == .noCameraDetected,
-                    language: coordinator.language,
-                    onTryAgain: {
-                        coordinator.startCapture()
-                    },
-                    onCancel: {
-                        coordinator.returnToTutorial(.welcome)
-                    }
+                EnrollmentOutcomeView(
+                    icon: reason == .noCameraDetected ? .cameraSymbol : .restingFace,
+                    title: CaptureStrings.failureTitle(reason: reason, language: coordinator.language),
+                    message: CaptureStrings.failureMessage(reason: reason, language: coordinator.language),
+                    footnote: reason == .cameraPermissionDenied ? CaptureStrings.cameraPermissionHint(language: coordinator.language) : nil,
+                    actions: [
+                        .init(id: 0, title: CaptureStrings.tryAgainButtonTitle(language: coordinator.language), isProminent: true) {
+                            coordinator.startCapture()
+                        },
+                        .init(id: 1, title: CaptureStrings.cancelButtonTitle(language: coordinator.language), isProminent: false) {
+                            coordinator.returnToTutorial(.welcome)
+                        },
+                    ]
                 )
                 .transition(.opacity)
             }
@@ -170,12 +182,6 @@ struct ContentView: View {
         .background(
             HostWindowAccessor { window in
                 coordinator.attachHostWindow(window)
-                #if DEBUG
-                if !didApplyDemoScenario {
-                    didApplyDemoScenario = true
-                    coordinator.applyDemoScenarioIfConfigured()
-                }
-                #endif
             }
         )
         .onDisappear {

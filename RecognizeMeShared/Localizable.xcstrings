@@ -17396,6 +17396,1231 @@
         }
       }
     },
+    "pane.activation.agentStopped" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فتح القفل بالوجه غير نشط لأن RecognizeMe لا يعمل. افتح RecognizeMe لتفعيله."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El desbloqueig facial està inactiu perquè RecognizeMe no s’està executant. Obre RecognizeMe per activar-lo."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odemykání obličejem je neaktivní, protože RecognizeMe neběží. Otevřete RecognizeMe a aktivujte jej."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ansigtsoplåsning er inaktiv, fordi RecognizeMe ikke kører. Åbn RecognizeMe for at aktivere den."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Gesichtserkennung zum Entsperren ist inaktiv, da RecognizeMe nicht läuft. Öffne RecognizeMe zum Aktivieren."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το ξεκλείδωμα προσώπου είναι ανενεργό επειδή το RecognizeMe δεν εκτελείται. Ανοίξτε το RecognizeMe για ενεργοποίηση."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face unlock is inactive because RecognizeMe is not running. Open RecognizeMe to activate it."
+          }
+        },
+        "en-AU" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face unlock is inactive because RecognizeMe is not running. Open RecognizeMe to activate it."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face unlock is inactive because RecognizeMe is not running. Open RecognizeMe to activate it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El desbloqueo facial está inactivo porque RecognizeMe no se está ejecutando. Abre RecognizeMe para activarlo."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El desbloqueo facial está inactivo porque RecognizeMe no se está ejecutando. Abre RecognizeMe para activarlo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kasvolukituksen avaus ei ole käytössä, koska RecognizeMe ei ole käynnissä. Aktivoi se avaamalla RecognizeMe."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le déverrouillage facial est inactif car RecognizeMe n’est pas lancé. Ouvrez RecognizeMe pour l’activer."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le déverrouillage facial est inactif parce que RecognizeMe n’est pas lancé. Ouvrez RecognizeMe pour l’activer."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ביטול נעילה באמצעות פנים אינו פעיל משום ש-RecognizeMe אינו פועל. פתח את RecognizeMe כדי להפעיל אותו."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "फ़ेस अनलॉक निष्क्रिय है क्योंकि RecognizeMe नहीं चल रहा है। इसे सक्रिय करने के लिए RecognizeMe खोलें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otključavanje licem je neaktivno jer RecognizeMe nije pokrenut. Otvorite RecognizeMe za aktivaciju."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Az arcfelismeréses feloldás inaktív, mert a RecognizeMe nem fut. Nyissa meg a RecognizeMe alkalmazást az aktiváláshoz."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buka kunci wajah tidak aktif karena RecognizeMe tidak berjalan. Buka RecognizeMe untuk mengaktifkannya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo sblocco con il volto non è attivo perché RecognizeMe non è in esecuzione. Apri RecognizeMe per attivarlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe が実行されていないため、顔認証ロック解除は無効です。RecognizeMe を開いて有効にしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe가 실행 중이 아니므로 얼굴 잠금 해제가 비활성화되어 있습니다. 활성화하려면 RecognizeMe를 여세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buka kunci wajah tidak aktif kerana RecognizeMe tidak berjalan. Buka RecognizeMe untuk mengaktifkannya."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ansiktsopplåsing er inaktiv fordi RecognizeMe ikke kjører. Åpne RecognizeMe for å aktivere den."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ontgrendelen met gezicht is inactief omdat RecognizeMe niet actief is. Open RecognizeMe om het te activeren."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odblokowywanie twarzą jest nieaktywne, ponieważ RecognizeMe nie działa. Otwórz RecognizeMe, aby je aktywować."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O desbloqueio facial está inativo porque o RecognizeMe não está em execução. Abra o RecognizeMe para ativá-lo."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O desbloqueio facial está inativo porque o RecognizeMe não está em execução. Abra o RecognizeMe para o ativar."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deblocarea facială este inactivă deoarece RecognizeMe nu rulează. Deschideți RecognizeMe pentru a o activa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разблокировка по лицу неактивна, так как RecognizeMe не запущен. Откройте RecognizeMe для активации."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odomykanie tvárou je neaktívne, pretože RecognizeMe nebeží. Otvorte RecognizeMe a aktivujte ho."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odklepanje z obrazom ni aktivno, ker se RecognizeMe ne izvaja. Odprite RecognizeMe, da ga aktivirate."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ansiktsupplåsning är inaktiv eftersom RecognizeMe inte körs. Öppna RecognizeMe för att aktivera den."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "การปลดล็อกด้วยใบหน้าไม่ทำงานเนื่องจาก RecognizeMe ไม่ได้เปิดอยู่ เปิด RecognizeMe เพื่อเปิดใช้งาน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe çalışmadığı için yüzle kilit açma etkin değil. Etkinleştirmek için RecognizeMe uygulamasını açın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Розблокування обличчям неактивне, оскільки RecognizeMe не запущено. Відкрийте RecognizeMe для активації."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở khóa bằng khuôn mặt không hoạt động vì RecognizeMe chưa chạy. Hãy mở RecognizeMe để kích hoạt."
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由於 RecognizeMe 尚未執行，人臉解鎖目前未啟用。請開啟 RecognizeMe 以啟用。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由于 RecognizeMe 未在运行，人脸解锁暂未激活。请打开 RecognizeMe 以激活。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由於 RecognizeMe 尚未執行，人臉解鎖目前未啟用。請開啟 RecognizeMe 以啟用。"
+          }
+        }
+      }
+    },
+    "pane.activation.calibrationUnavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بيانات معايرة التعرف على الوجه غير متوفرة. أعد تثبيت RecognizeMe لاستعادة فتح القفل بالوجه."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les dades de calibratge del reconeixement facial no estan disponibles. Torna a instal·lar RecognizeMe per restaurar el desbloqueig facial."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kalibrační data rozpoznávání obličeje nejsou k dispozici. Přeinstalujte RecognizeMe a obnovte odemykání obličejem."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kalibreringsdata til ansigtsgenkendelse er ikke tilgængelige. Geninstaller RecognizeMe for at gendanne ansigtsoplåsning."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kalibrierungsdaten für die Gesichtserkennung sind nicht verfügbar. Installiere RecognizeMe neu, um das Entsperren wiederherzustellen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Τα δεδομένα βαθμονόμησης αναγνώρισης προσώπου δεν είναι διαθέσιμα. Επανεγκαταστήστε το RecognizeMe για επαναφορά του ξεκλειδώματος προσώπου."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face recognition calibration data is unavailable. Reinstall RecognizeMe to restore face unlock."
+          }
+        },
+        "en-AU" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face recognition calibration data is unavailable. Reinstall RecognizeMe to restore face unlock."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face recognition calibration data is unavailable. Reinstall RecognizeMe to restore face unlock."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los datos de calibración del reconocimiento facial no están disponibles. Vuelve a instalar RecognizeMe para restaurar el desbloqueo facial."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los datos de calibración del reconocimiento facial no están disponibles. Vuelve a instalar RecognizeMe para restaurar el desbloqueo facial."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kasvojentunnistuksen kalibrointitiedot eivät ole saatavilla. Asenna RecognizeMe uudelleen palauttaaksesi kasvolukituksen avauksen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les données d’étalonnage de la reconnaissance faciale sont indisponibles. Réinstallez RecognizeMe pour restaurer le déverrouillage facial."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les données d’étalonnage de la reconnaissance faciale ne sont pas disponibles. Réinstallez RecognizeMe pour restaurer le déverrouillage facial."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "נתוני הכיול של זיהוי הפנים אינם זמינים. התקן מחדש את RecognizeMe כדי לשחזר ביטול נעילה בפנים."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "फ़ेस पहचान कैलिब्रेशन डेटा उपलब्ध नहीं है। फ़ेस अनलॉक पुनर्स्थापित करने के लिए RecognizeMe को फिर से इंस्टॉल करें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podaci za kalibraciju prepoznavanja lica nisu dostupni. Ponovno instalirajte RecognizeMe za vraćanje otključavanja licem."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Az arcfelismerés kalibrációs adatai nem érhetők el. Telepítse újra a RecognizeMe alkalmazást a feloldás helyreállításához."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data kalibrasi pengenalan wajah tidak tersedia. Instal ulang RecognizeMe untuk memulihkan buka kunci wajah."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I dati di calibrazione del riconoscimento facciale non sono disponibili. Reinstalla RecognizeMe per ripristinare lo sblocco con il volto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顔認識のキャリブレーションデータが利用できません。顔認証ロック解除を復元するには RecognizeMe を再インストールしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "얼굴 인식 보정 데이터를 사용할 수 없습니다. 얼굴 잠금 해제를 복원하려면 RecognizeMe를 다시 설치하세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data penentukuran pengecaman wajah tidak tersedia. Pasang semula RecognizeMe untuk memulihkan buka kunci wajah."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kalibreringsdata for ansiktsgjenkjenning er utilgjengelige. Installer RecognizeMe på nytt for å gjenopprette ansiktsopplåsing."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kalibratiegegevens voor gezichtsherkenning zijn niet beschikbaar. Installeer RecognizeMe opnieuw om gezichtsontgrendeling te herstellen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dane kalibracji rozpoznawania twarzy są niedostępne. Zainstaluj ponownie RecognizeMe, aby przywrócić odblokowywanie twarzą."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os dados de calibração do reconhecimento facial estão indisponíveis. Reinstale o RecognizeMe para restaurar o desbloqueio facial."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os dados de calibração do reconhecimento facial estão indisponíveis. Reinstale o RecognizeMe para restaurar o desbloqueio facial."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datele de calibrare pentru recunoașterea facială nu sunt disponibile. Reinstalați RecognizeMe pentru a restabili deblocarea facială."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Данные калибровки распознавания лиц недоступны. Переустановите RecognizeMe, чтобы восстановить разблокировку по лицу."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kalibračné údaje rozpoznávania tváre nie sú k dispozícii. Preinštalujte RecognizeMe a obnovte odomykanie tvárou."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podatki za umerjanje prepoznavanja obraza niso na voljo. Znova namestite RecognizeMe za obnovitev odklepanja z obrazom."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kalibreringsdata för ansiktsigenkänning är otillgängliga. Installera om RecognizeMe för att återställa ansiktsupplåsning."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ไม่พบข้อมูลการปรับเทียบการจดจำใบหน้า โปรดติดตั้ง RecognizeMe ใหม่เพื่อกู้คืนการปลดล็อกด้วยใบหน้า"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yüz tanıma kalibrasyon verileri kullanılamıyor. Yüzle kilit açmayı geri yüklemek için RecognizeMe’yi yeniden yükleyin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дані калібрування розпізнавання обличчя недоступні. Перевстановіть RecognizeMe, щоб відновити розблокування обличчям."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dữ liệu hiệu chuẩn nhận diện khuôn mặt không khả dụng. Hãy cài đặt lại RecognizeMe để khôi phục mở khóa bằng khuôn mặt."
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "人臉識別校準資料無法使用。請重新安裝 RecognizeMe 以恢復人臉解鎖。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "人脸识别校准数据不可用。请重新安装 RecognizeMe 以恢复人脸解锁。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "人臉辨識校準資料無法使用。請重新安裝 RecognizeMe 以恢復人臉解鎖。"
+          }
+        }
+      }
+    },
+    "pane.activation.escrowReadFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذر على RecognizeMe قراءة كلمة مرور تسجيل الدخول المحفوظة من سلسلة المفاتيح. أعد حفظها لتفعيل فتح القفل بالوجه."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe no ha pogut llegir la contrasenya d’inici de sessió desada al clauer. Torna-la a desar per activar el desbloqueig facial."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe nemohl načíst uložené přihlašovací heslo ze Svazky klíčů. Uložte jej znovu pro aktivaci odemykání obličejem."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe kunne ikke læse din gemte loginkode fra nøgleringen. Gem den igen for at aktivere ansigtsoplåsning."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe konnte dein gespeichertes Anmeldepasswort nicht aus dem Schlüsselbund lesen. Speichere es erneut, um die Gesichtserkennung zu aktivieren."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το RecognizeMe δεν μπόρεσε να διαβάσει το αποθηκευμένο συνθηματικό σύνδεσης από την Κλειδοθήκη. Αποθηκεύστε το ξανά για να ενεργοποιήσετε το ξεκλείδωμα προσώπου."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe could not read your saved login password from Keychain. Re-save it to activate face unlock."
+          }
+        },
+        "en-AU" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe could not read your saved login password from Keychain. Re-save it to activate face unlock."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe could not read your saved login password from Keychain. Re-save it to activate face unlock."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe no pudo leer tu contraseña de inicio de sesión guardada en el llavero. Guárdala de nuevo para activar el desbloqueo facial."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe no pudo leer tu contraseña de inicio de sesión guardada en el llavero. Guárdala nuevamente para activar el desbloqueo facial."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe ei voinut lukea tallennettua kirjautumissalasanaa avainnipusta. Tallenna se uudelleen aktivoidaksesi kasvolukituksen avauksen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe n’a pas pu lire votre mot de passe d’ouverture de session dans le trousseau. Enregistrez-le à nouveau pour activer le déverrouillage facial."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe n’a pas pu lire votre mot de passe de session dans le trousseau. Enregistrez-le de nouveau pour activer le déverrouillage facial."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe לא הצליח לקרוא את סיסמת ההתחברות השמורה מצרור המפתחות. שמור אותה שוב כדי להפעיל ביטול נעילה בפנים."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe कीचेन से आपका सहेजा गया लॉगिन पासवर्ड नहीं पढ़ सका। फ़ेस अनलॉक सक्रिय करने के लिए इसे फिर से सहेजें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe nije mogao pročitati spremljenu lozinku za prijavu iz Privjeska ključeva. Spremite je ponovno za aktivaciju otključavanja licem."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A RecognizeMe nem tudta beolvasni a mentett bejelentkezési jelszót a Kulcskarikából. Mentse újra az arcfelismeréses feloldás aktiválásához."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe tidak dapat membaca kata sandi masuk yang tersimpan dari Rantai Kunci. Simpan ulang untuk mengaktifkan buka kunci wajah."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe non è riuscito a leggere la password di login salvata nel portachiavi. Salvala di nuovo per attivare lo sblocco con il volto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe はキーチェーンから保存済みのログインパスワードを読み取れませんでした。顔認証ロック解除を有効にするにはパスワードを再保存してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe가 키체인에서 저장된 로그인 암호를 읽지 못했습니다. 얼굴 잠금 해제를 활성화하려면 암호를 다시 저장하세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe tidak dapat membaca kata laluan log masuk tersimpan daripada Rantai Kunci. Simpan semula untuk mengaktifkan buka kunci wajah."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe kunne ikke lese det lagrede påloggingspassordet fra Nøkkelring. Lagre det på nytt for å aktivere ansiktsopplåsing."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe kon je opgeslagen inlogwachtwoord niet uit de sleutelhanger lezen. Sla het opnieuw op om gezichtsontgrendeling te activeren."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe nie mógł odczytać zapisanego hasła logowania z pęku kluczy. Zapisz je ponownie, aby aktywować odblokowywanie twarzą."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O RecognizeMe não pôde ler sua senha de início de sessão salva nas Chaves. Salve-a novamente para ativar o desbloqueio facial."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O RecognizeMe não conseguiu ler a palavra-passe de início de sessão guardada nas Chaves. Guarde-a novamente para ativar o desbloqueio facial."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe nu a putut citi parola de autentificare salvată în Portchei. Salvați-o din nou pentru a activa deblocarea facială."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe не удалось прочитать сохранённый пароль входа из связки ключей. Сохраните его снова, чтобы активировать разблокировку по лицу."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe nemohol prečítať uložené prihlasovacie heslo z Kľúčenky. Uložte ho znova na aktiváciu odomykania tvárou."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe ni mogel prebrati shranjenega prijavnega gesla iz šopa ključev. Ponovno ga shranite za aktivacijo odklepanja z obrazom."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe kunde inte läsa ditt sparade inloggningslösenord från Nyckelhanteraren. Spara det igen för att aktivera ansiktsupplåsning."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe ไม่สามารถอ่านรหัสผ่านเข้าสู่ระบบที่บันทึกไว้จากพวงกุญแจได้ บันทึกใหม่อีกครั้งเพื่อเปิดใช้งานการปลดล็อกด้วยใบหน้า"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe kayıtlı oturum açma parolanızı Anahtar Zinciri’nden okuyamadı. Yüzle kilit açmayı etkinleştirmek için parolayı yeniden kaydedin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe не вдалося прочитати збережений пароль входу зі зв’язки ключів. Збережіть його повторно, щоб активувати розблокування обличчям."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe không thể đọc mật khẩu đăng nhập đã lưu từ Chuỗi khóa. Hãy lưu lại để kích hoạt mở khóa bằng khuôn mặt."
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe 無法從鑰匙圈讀取已儲存的登入密碼。請重新儲存密碼以啟用人臉解鎖。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe 无法从钥匙串读取已保存的登录密码。请重新保存密码以激活人脸解锁。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe 無法從鑰匙圈讀取已儲存的登入密碼。請重新儲存密碼以啟用人臉解鎖。"
+          }
+        }
+      }
+    },
+    "pane.activation.reauthRequired" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتطلب فتح القفل بالوجه التفعيل. اقفل الشاشة وافتحها مرة واحدة بكلمة المرور أو Touch ID، أو انقر على إعادة تعيين."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El desbloqueig facial requereix activació. Bloqueja i desbloqueja una vegada amb la contrasenya o el Touch ID, o fes clic a Restableix."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odemykání obličejem vyžaduje aktivaci. Jednou zamkněte a odemkněte heslem nebo Touch ID, nebo klikněte na Obnovit."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ansigtsoplåsning kræver aktivering. Lås og lås op én gang med din adgangskode eller Touch ID, eller klik på Nulstil."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Gesichtserkennung muss aktiviert werden. Sperre und entsperre einmal mit Passwort oder Touch ID oder klicke auf „Zurücksetzen“."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το ξεκλείδωμα προσώπου απαιτεί ενεργοποίηση. Κλειδώστε και ξεκλειδώστε μία φορά με συνθηματικό ή Touch ID ή κάντε κλικ στην Επαναφορά."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face unlock requires activation. Lock and unlock once with your password or Touch ID, or click Reset."
+          }
+        },
+        "en-AU" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face unlock requires activation. Lock and unlock once with your password or Touch ID, or click Reset."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face unlock requires activation. Lock and unlock once with your password or Touch ID, or click Reset."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El desbloqueo facial requiere activación. Bloquea y desbloquea una vez con tu contraseña o Touch ID, o haz clic en Restablecer."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El desbloqueo facial requiere activación. Bloquea y desbloquea una vez con tu contraseña o Touch ID, o haz clic en Restablecer."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kasvolukituksen avaus vaatii aktivoinnin. Lukitse ja avaa kerran salasanalla tai Touch ID:llä tai klikkaa Nollaa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le déverrouillage facial nécessite une activation. Verrouillez puis déverrouillez une fois avec votre mot de passe ou Touch ID, ou cliquez sur Réinitialiser."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le déverrouillage facial nécessite une activation. Verrouillez puis déverrouillez une fois avec votre mot de passe ou Touch ID, ou cliquez sur Réinitialiser."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ביטול נעילה באמצעות פנים דורש הפעלה. נעל ובטל נעילה פעם אחת באמצעות סיסמה או Touch ID, או לחץ על איפוס."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "फ़ेस अनलॉक को सक्रिय करना आवश्यक है। पासवर्ड या Touch ID से एक बार लॉक करके अनलॉक करें, या रीसेट पर क्लिक करें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otključavanje licem zahtijeva aktivaciju. Zaključajte i otključajte jednom lozinkom ili Touch ID-om ili kliknite Poništi."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Az arcfelismeréses feloldás aktiválást igényel. Zárolja és oldja fel egyszer jelszóval vagy Touch ID-val, vagy kattintson a Visszaállítás gombra."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buka kunci wajah memerlukan aktivasi. Kunci dan buka kunci sekali dengan kata sandi atau Touch ID, atau klik Atur Ulang."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo sblocco con il volto richiede l’attivazione. Blocca e sblocca una volta con password o Touch ID oppure fai clic su Ripristina."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顔認証ロック解除を有効にする必要があります。パスワードまたは Touch ID で一度ロックして解除するか、「リセット」をクリックしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "얼굴 잠금 해제를 활성화해야 합니다. 암호 또는 Touch ID로 한 번 잠그고 잠금 해제하거나 재설정을 클릭하세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buka kunci wajah memerlukan pengaktifan. Kunci dan buka kunci sekali dengan kata laluan atau Touch ID anda, atau klik Set Semula."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ansiktsopplåsing krever aktivering. Lås og lås opp én gang med passord eller Touch ID, eller klikk på Tilbakestill."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ontgrendelen met gezicht moet worden geactiveerd. Vergrendel en ontgrendel eenmaal met je wachtwoord of Touch ID, of klik op Herstel."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odblokowywanie twarzą wymaga aktywacji. Zablokuj i odblokuj raz hasłem lub Touch ID albo kliknij Wyzeruj."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O desbloqueio facial requer ativação. Bloqueie e desbloqueie uma vez com sua senha ou Touch ID, ou clique em Redefinir."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O desbloqueio facial requer ativação. Bloqueie e desbloqueie uma vez com a palavra-passe ou Touch ID, ou clique em Repor."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deblocarea facială necesită activare. Blocați și deblocați o dată cu parola sau Touch ID, sau faceți clic pe Resetare."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для разблокировки по лицу требуется активация. Заблокируйте и разблокируйте Mac один раз паролем или Touch ID либо нажмите «Сбросить»."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odomykanie tvárou vyžaduje aktiváciu. Raz zamknite a odomknite heslom alebo Touch ID, alebo kliknite na Obnoviť."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odklepanje z obrazom zahteva aktivacijo. Enkrat zaklenite in odklenite z geslom ali Touch ID-jem ali kliknite Ponastavi."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ansiktsupplåsning kräver aktivering. Lås och lås upp en gång med lösenord eller Touch ID, eller klicka på Återställ."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "การปลดล็อกด้วยใบหน้าต้องเปิดใช้งาน ล็อกและปลดล็อกหนึ่งครั้งด้วยรหัสผ่านหรือ Touch ID หรือคลิกรีเซ็ต"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yüzle kilit açma etkinleştirme gerektirir. Parolanız veya Touch ID ile bir kez kilitleyip açın ya da Sıfırla’yı tıklayın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Розблокування обличчям потребує активації. Один раз заблокуйте й розблокуйте Mac паролем або Touch ID чи натисніть «Скинути»."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở khóa bằng khuôn mặt cần được kích hoạt. Hãy khóa và mở khóa một lần bằng mật khẩu hoặc Touch ID, hoặc bấm Đặt lại."
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "人臉解鎖需要啟用。請先使用密碼或 Touch ID 鎖定並解鎖一次，或按一下「重設」。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "人脸解锁需要激活。请先使用密码或触控 ID 锁屏并解锁一次，或点按“还原”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "人臉解鎖需要啟用。請先使用密碼或 Touch ID 鎖定並解鎖一次，或按一下「重置」。"
+          }
+        }
+      }
+    },
+    "pane.activation.startAgentButton" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بدء RecognizeMe"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia RecognizeMe"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spustit RecognizeMe"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start RecognizeMe"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe starten"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Εκκίνηση RecognizeMe"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start RecognizeMe"
+          }
+        },
+        "en-AU" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start RecognizeMe"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start RecognizeMe"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar RecognizeMe"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar RecognizeMe"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Käynnistä RecognizeMe"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrer RecognizeMe"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrer RecognizeMe"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "הפעל את RecognizeMe"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe शुरू करें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokreni RecognizeMe"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe indítása"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mulai RecognizeMe"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avvia RecognizeMe"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe を起動"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe 시작"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mulakan RecognizeMe"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start RecognizeMe"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start RecognizeMe"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uruchom RecognizeMe"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar RecognizeMe"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar RecognizeMe"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pornește RecognizeMe"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запустить RecognizeMe"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spustiť RecognizeMe"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaženi RecognizeMe"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starta RecognizeMe"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เริ่ม RecognizeMe"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RecognizeMe’yi Başlat"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запустити RecognizeMe"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khởi chạy RecognizeMe"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟動 RecognizeMe"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动 RecognizeMe"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟動 RecognizeMe"
+          }
+        }
+      }
+    },
     "pane.banner.alternateFaceRemoved" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -45077,6 +46302,251 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目前只允許控制選取的 App。"
+          }
+        }
+      }
+    },
+    "protectionOverride.limitedAskFirstUnverifiable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تشمل التطبيقات المحددة شاشة القفل، لكن لا يمكن لـ macOS تأكيد ما إذا كان الإذن مضبوطًا على «دائمًا» أم «السؤال أولًا». اختر «التحكم في جهاز Mac بالكامل وجميع التطبيقات» بدلًا من ذلك."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les apps seleccionades inclouen la pantalla bloquejada, però el macOS no pot confirmar si el permís és «Sempre» o «Pregunta primer». Tria «Controlar tot el Mac i totes les apps»."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vybrané aplikace zahrnují uzamčenou obrazovku, ale macOS nemůže ověřit, zda je nastaveno „Vždy“ nebo „Nejprve se zeptat“. Místo toho zvolte „Ovládat celý Mac a všechny aplikace“."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De valgte apps inkluderer låseskærmen, men macOS kan ikke bekræfte, om adgangen er indstillet til “Altid” eller “Spørg først”. Vælg “Styr hele din Mac og alle apps” i stedet."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die ausgewählten Apps enthalten den Sperrbildschirm, aber macOS kann nicht bestätigen, ob „Immer“ oder „Zuerst fragen“ eingestellt ist. Wähle stattdessen „Gesamten Mac und alle Apps steuern“."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Οι επιλεγμένες εφαρμογές περιλαμβάνουν την οθόνη κλειδώματος, αλλά το macOS δεν μπορεί να επιβεβαιώσει αν έχει οριστεί «Πάντα» ή «Ερώτηση πρώτα». Επιλέξτε «Έλεγχος ολόκληρου του Mac και όλων των εφαρμογών»."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selected apps include the lock screen, but macOS cannot confirm whether access is set to “Always” or “Ask First”. Choose “Control Your Entire Mac and All Apps” instead."
+          }
+        },
+        "en-AU" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selected apps include the lock screen, but macOS cannot confirm whether access is set to “Always” or “Ask First”. Choose “Control Your Entire Mac and All Apps” instead."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selected apps include the lock screen, but macOS cannot confirm whether access is set to “Always” or “Ask First”. Choose “Control Your Entire Mac and All Apps” instead."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las apps seleccionadas incluyen la pantalla bloqueada, pero macOS no puede confirmar si el acceso está configurado en «Siempre» o «Preguntar primero». Elige «Controlar todo el Mac y todas las apps»."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las apps seleccionadas incluyen la pantalla bloqueada, pero macOS no puede confirmar si el acceso está en “Siempre” o “Preguntar primero”. Elige “Controlar toda la Mac y todas las apps”."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valitut apit sisältävät lukitusnäytön, mutta macOS ei voi vahvistaa, onko käyttöoikeus asetettu kohtaan ”Aina” vai ”Kysy ensin”. Valitse sen sijaan ”Hallitse koko Macia ja kaikkia appeja”."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les apps sélectionnées incluent l’écran verrouillé, mais macOS ne peut pas confirmer si l’accès est réglé sur « Toujours » ou « Demander d’abord ». Choisissez « Contrôler l’ensemble du Mac et toutes les apps »."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les apps sélectionnées incluent l’écran verrouillé, mais macOS ne peut pas confirmer si l’accès est réglé sur « Toujours » ou « Demander d’abord ». Choisissez « Contrôler tout le Mac et toutes les apps »."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "האפליקציות שנבחרו כוללות את מסך הנעילה, אך macOS אינה יכולה לאמת אם הגישה מוגדרת כ״תמיד״ או ״שאל תחילה״. בחר במקום זאת ב״שליטה בכל ה-Mac ובכל האפליקציות״."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चयनित ऐप्स में लॉक स्क्रीन शामिल है, लेकिन macOS यह पुष्टि नहीं कर सकता कि पहुँच “हमेशा” पर सेट है या “पहले पूछें” पर। इसके बजाय “अपने पूरे Mac और सभी ऐप्स को नियंत्रित करें” चुनें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odabrane aplikacije uključuju zaključani zaslon, ali macOS ne može potvrditi je li pristup postavljen na „Uvijek“ ili „Prvo pitaj“. Umjesto toga odaberite „Upravljaj cijelim Macom i svim aplikacijama“."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A kijelölt alkalmazások tartalmazzák a zárolási képernyőt, de a macOS nem tudja megerősíteni, hogy a hozzáférés „Mindig” vagy „Kérdezzen először” értékre van-e állítva. Válassza inkább a „Teljes Mac és az összes alkalmazás vezérlése” lehetőséget."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App terpilih mencakup layar kunci, tetapi macOS tidak dapat memastikan apakah akses diatur ke “Selalu” atau “Tanya Dulu”. Pilih “Kontrol Seluruh Mac dan Semua App” sebagai gantinya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le app selezionate includono la schermata di blocco, ma macOS non può confermare se l’accesso è impostato su “Sempre” o “Chiedi prima”. Scegli invece “Controlla l’intero Mac e tutte le app”."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択したアプリにロック画面が含まれていますが、macOS ではアクセスが「常に許可」か「毎回確認」かを判別できません。代わりに「Mac 全体とすべてのアプリを制御」を選択してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 앱에 잠금 화면이 포함되어 있지만 macOS에서 접근 권한이 ‘항상’인지 ‘먼저 묻기’인지 확인할 수 없습니다. 대신 ‘전체 Mac 및 모든 앱 제어’를 선택하세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App terpilih termasuk skrin kunci, tetapi macOS tidak dapat mengesahkan sama ada akses ditetapkan kepada “Sentiasa” atau “Tanya Dahulu”. Pilih “Kawal Keseluruhan Mac dan Semua App” sebaliknya."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valgte apper inkluderer låseskjermen, men macOS kan ikke bekrefte om tilgang er satt til «Alltid» eller «Spør først». Velg «Kontroller hele Mac-en og alle apper» i stedet."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De geselecteerde apps bevatten het toegangsscherm, maar macOS kan niet bevestigen of toegang is ingesteld op ‘Altijd’ of ‘Vraag eerst’. Kies in plaats daarvan ‘Bedien je hele Mac en alle apps’."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybrane aplikacje obejmują ekran blokady, ale macOS nie może potwierdzić, czy dostęp ustawiono na „Zawsze” czy „Najpierw pytaj”. Wybierz zamiast tego „Steruj całym Makiem i wszystkimi aplikacjami”."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os apps selecionados incluem a tela bloqueada, mas o macOS não pode confirmar se o acesso está definido como “Sempre” ou “Perguntar Primeiro”. Em vez disso, escolha “Controlar Todo o Mac e Todos os Apps”."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As apps selecionadas incluem o ecrã bloqueado, mas o macOS não consegue confirmar se o acesso está definido para “Sempre” ou “Perguntar primeiro”. Em alternativa, escolha “Controlar todo o Mac e todas as apps”."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aplicațiile selectate includ ecranul de blocare, dar macOS nu poate confirma dacă accesul este setat la „Întotdeauna” sau „Întreabă mai întâi”. Alegeți în schimb „Controlează întregul Mac și toate aplicațiile”."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выбранные приложения включают экран блокировки, но macOS не может подтвердить, выбран ли режим «Всегда» или «Сначала спрашивать». Выберите «Управлять всем Mac и всеми приложениями»."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vybrané aplikácie zahŕňajú zamknutú obrazovku, ale macOS nevie overiť, či je nastavené „Vždy“ alebo „Najprv sa opýtať“. Namiesto toho zvoľte „Ovládať celý Mac a všetky aplikácie“."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Izbrane aplikacije vključujejo zaklenjen zaslon, vendar macOS ne more potrditi, ali je dostop nastavljen na »Vedno« ali »Najprej vprašaj«. Namesto tega izberite »Upravljaj celoten Mac in vse aplikacije«."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valda appar inkluderar låsskärmen, men macOS kan inte bekräfta om åtkomst är inställd på ”Alltid” eller ”Fråga först”. Välj istället ”Styr hela Mac-datorn och alla appar”."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "แอปที่เลือกมีหน้าจอล็อกอยู่ด้วย แต่ macOS ไม่สามารถยืนยันได้ว่าสิทธิ์ตั้งเป็น “เสมอ” หรือ “ถามก่อน” โปรดเลือก “ควบคุม Mac ทั้งเครื่องและแอปทั้งหมด” แทน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçilen uygulamalar kilit ekranını içeriyor ancak macOS erişimin “Her Zaman” mı yoksa “Önce Sor” mu olduğunu doğrulayamıyor. Bunun yerine “Tüm Mac’inizi ve Tüm Uygulamaları Denetle” seçeneğini seçin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вибрані програми включають екран блокування, але macOS не може підтвердити, чи встановлено «Завжди» або «Спочатку запитувати». Натомість виберіть «Керувати всім Mac і всіма програмами»."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Các ứng dụng đã chọn có bao gồm màn hình khóa, nhưng macOS không thể xác nhận quyền đang đặt là “Luôn luôn” hay “Hỏi trước”. Hãy chọn “Điều khiển toàn bộ máy Mac và tất cả ứng dụng”."
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已選 App 包含鎖定畫面，但 macOS 無法確認權限為「始終」還是「先請求許可」。請改選「控制整部 Mac 和所有 App」。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选 App 中包含锁屏进程，但 macOS 无法确认权限为“始终”还是“先请求许可”。请改选“控制整台Mac和所有App”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已選 App 中包含鎖定畫面，但 macOS 無法確認權限為「始終」或「先請求許可」。請改選「控制整部 Mac 和所有 App」。"
           }
         }
       }
