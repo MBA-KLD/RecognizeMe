@@ -377,6 +377,35 @@ nonisolated enum CameraDeviceSelector {
 
     private static let approvedExternalPlugInBundleIDs: Set<String> = Set(approvedExternalPlugInPathsByBundleID.keys)
 
+    /// Device types queried when discovering Apple external display cameras and third-party external cameras.
+    /// On macOS, `AVCaptureDALDevice.deviceType` reports `.builtInWideAngleCamera` (not `.external`) whenever
+    /// `transportType` is `'bltn'`, `'usb '`, or `'pci '` and `manufacturer` starts with `"Apple"` (including
+    /// Apple Studio Display backed by `com.apple.cmio.uvcassistantextension` and Apple displays backed by
+    /// `com.apple.cmio.DAL.VDC-4`). Companion `.deskViewCamera` and `.continuityCamera` types remain excluded.
+    static let externalCandidateDiscoveryDeviceTypes: [AVCaptureDevice.DeviceType] = [
+        .builtInWideAngleCamera,
+        .external,
+    ]
+
+    private static let appleFirstPartyManufacturers: Set<String> = [
+        "Apple Inc.",
+        "Apple",
+        "Apple Computer, Inc.",
+    ]
+
+    /// Known Apple external display camera USB Product IDs under Apple Vendor ID `1452` (`0x05AC`),
+    /// matching `AVFCapture` (`-[AVCaptureDevice_Tundra appleDisplayPID]`) and `UVCUserService.dext` / `VDCAssistant`:
+    /// `4372` (`0x1114` Studio Display J327), `4374` (`0x1116` J427), `4376` (`0x1118` J527),
+    /// `4359` (`0x1107` Thunderbolt Display), `34049` (`0x8501` LED Cinema Display), `34056` (`0x8508` Thunderbolt Display).
+    private static let knownAppleDisplayUSBProductIDs: Set<Int> = [
+        4359,
+        4372,
+        4374,
+        4376,
+        34049,
+        34056,
+    ]
+
     static let continuityCapturePlugInBundleID = "com.apple.cmio.ContinuityCaptureAgent"
 
     private static let disallowedPlugInBundleIDs: Set<String> = [
@@ -552,24 +581,72 @@ nonisolated enum CameraDeviceSelector {
         )
     }
 
+    static func isKnownAppleDisplayUSBModelID(_ modelID: String) -> Bool {
+        let trimmed = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefixes = [
+            "UVC Camera VendorID_1452 ProductID_",
+            "USB Camera VID:1452 PID:",
+        ]
+        for prefix in prefixes where trimmed.hasPrefix(prefix) {
+            let suffix = trimmed.dropFirst(prefix.count)
+            let digits = suffix.prefix { $0.isASCII && $0.isNumber }
+            guard !digits.isEmpty,
+                  digits.count <= 5,
+                  let pid = Int(digits) else {
+                return false
+            }
+            let remainder = suffix.dropFirst(digits.count)
+            guard remainder.isEmpty || remainder.first?.isWhitespace == true else {
+                return false
+            }
+            return knownAppleDisplayUSBProductIDs.contains(pid)
+        }
+        return false
+    }
+
+    static func isAppleFirstPartyDisplayIdentity(manufacturer: String?, modelID: String) -> Bool {
+        if let normalized = ExternalCameraMatchIdentity.normalizedManufacturer(manufacturer) {
+            if appleFirstPartyManufacturers.contains(normalized) {
+                return true
+            }
+            // `UVCExtensionDevice` falls back `_manufacturerName` to `"Unknown"` if reading `"USB Vendor Name"`
+            // times out during a busy Thunderbolt wake, while numeric VID/PID in `modelID` is always populated.
+            if normalized.caseInsensitiveCompare("Unknown") == .orderedSame {
+                return isKnownAppleDisplayUSBModelID(modelID)
+            }
+            return false
+        }
+        return isKnownAppleDisplayUSBModelID(modelID)
+    }
+
     /// Apple first-party external display cameras (e.g. Apple Studio Display, Thunderbolt Display)
-    /// that were directly usable via `manufacturer == "Apple Inc."` in v1.3.0 remain exempt from
-    /// extra consent/re-enrollment while still enforcing Apple-signed plug-in and non-virtual checks.
+    /// remain exempt from extra consent/re-enrollment while still enforcing Apple-signed plug-in
+    /// and non-virtual checks.
+    ///
+    /// On macOS, `AVCaptureDALDevice.deviceType` returns `.builtInWideAngleCamera` (not `.external`)
+    /// for any USB/PCI camera whose manufacturer starts with `"Apple"`. Requiring an allowlisted
+    /// external/display CMIO plug-in when `deviceType == .builtInWideAngleCamera` keeps true built-in
+    /// Mac ISP cameras strictly disjoint (`.builtIn`) from Apple external displays (`.appleDisplay`).
     private static func isUsableAppleDisplayCamera(
         _ device: AVCaptureDevice,
         metadata: CMIODeviceMetadata
     ) -> Bool {
         guard device.isConnected,
               !device.isSuspended,
-              device.deviceType == .external,
-              ExternalCameraMatchIdentity.normalizedManufacturer(metadata.manufacturer) == "Apple Inc.",
+              (device.deviceType == .external || device.deviceType == .builtInWideAngleCamera),
+              isAppleFirstPartyDisplayIdentity(manufacturer: metadata.manufacturer, modelID: device.modelID),
               !disallowedNonPhysicalTransportTypes.contains(device.transportType),
               let plugInBundleID = metadata.plugInBundleID,
               !disallowedPlugInBundleIDs.contains(plugInBundleID) else {
             return false
         }
-        let hasValidSignature = hasValidExternalPlugInSignature(bundleID: plugInBundleID)
-            || hasValidBuiltInPlugInSignature(bundleID: plugInBundleID)
+        let hasValidSignature: Bool
+        if device.deviceType == .builtInWideAngleCamera {
+            hasValidSignature = hasValidExternalPlugInSignature(bundleID: plugInBundleID)
+        } else {
+            hasValidSignature = hasValidExternalPlugInSignature(bundleID: plugInBundleID)
+                || hasValidBuiltInPlugInSignature(bundleID: plugInBundleID)
+        }
         return isUsableAppleDisplayCamera(
             deviceType: device.deviceType,
             isConnected: device.isConnected,
@@ -596,13 +673,16 @@ nonisolated enum CameraDeviceSelector {
     ) -> Bool {
         guard isConnected,
               !isSuspended,
-              deviceType == .external,
-              ExternalCameraMatchIdentity.normalizedManufacturer(manufacturer) == "Apple Inc.",
+              (deviceType == .external || deviceType == .builtInWideAngleCamera),
+              isAppleFirstPartyDisplayIdentity(manufacturer: manufacturer, modelID: modelID),
               !disallowedNonPhysicalTransportTypes.contains(transportType),
               !hasVirtualName(modelID: modelID, localizedName: localizedName),
               let plugInBundleID,
               !disallowedPlugInBundleIDs.contains(plugInBundleID) else {
             return false
+        }
+        if deviceType == .builtInWideAngleCamera {
+            return isAllowedExternalPlugIn(bundleID: plugInBundleID, hasValidAppleSignature: hasValidPluginSignature)
         }
         return isAllowedBuiltInPlugIn(bundleID: plugInBundleID, hasValidAppleSignature: hasValidPluginSignature)
             || isAllowedExternalPlugIn(bundleID: plugInBundleID, hasValidAppleSignature: hasValidPluginSignature)
@@ -612,7 +692,7 @@ nonisolated enum CameraDeviceSelector {
     static func isUsableExternalCamera(_ device: AVCaptureDevice) -> Bool {
         guard device.isConnected,
               !device.isSuspended,
-              device.deviceType == .external,
+              (device.deviceType == .external || device.deviceType == .builtInWideAngleCamera),
               physicalExternalTransportTypes.contains(device.transportType) else {
             return false
         }
@@ -626,7 +706,7 @@ nonisolated enum CameraDeviceSelector {
     ) -> Bool {
         guard device.isConnected,
               !device.isSuspended,
-              device.deviceType == .external,
+              (device.deviceType == .external || device.deviceType == .builtInWideAngleCamera),
               physicalExternalTransportTypes.contains(device.transportType),
               let plugInBundleID = metadata.plugInBundleID else {
             return false
@@ -655,7 +735,7 @@ nonisolated enum CameraDeviceSelector {
     ) -> Bool {
         guard isConnected,
               !isSuspended,
-              deviceType == .external,
+              (deviceType == .external || deviceType == .builtInWideAngleCamera),
               let plugInBundleID,
               isAllowedExternalPlugIn(
                 bundleID: plugInBundleID,
@@ -811,26 +891,125 @@ nonisolated enum CameraDeviceSelector {
         return discovery.devices.first { isUsableBuiltInCamera($0, catalog: catalog) }
     }
 
+    nonisolated struct EvaluatedCameraDescriptor<Payload: Sendable>: Sendable {
+        let payload: Payload
+        let uniqueID: String
+        let deviceType: AVCaptureDevice.DeviceType
+        let isConnected: Bool
+        let isSuspended: Bool
+        let transportType: Int32
+        let plugInBundleID: String?
+        let hasValidBuiltInPlugInSignature: Bool
+        let hasValidExternalPlugInSignature: Bool
+        let manufacturer: String?
+        let modelID: String
+        let localizedName: String
+    }
+
+    /// Pure candidate partitioning mirroring live discovery priority:
+    /// 1) Built-in Mac ISP camera (preferring `preferredDefaultUniqueID` when usable),
+    /// 2) Apple first-party external display camera (preferring `preferredDefaultUniqueID` when usable),
+    /// 3) Eligible physical third-party external cameras.
+    static func partitionCandidates<Payload: Sendable>(
+        _ descriptors: [EvaluatedCameraDescriptor<Payload>],
+        preferredDefaultUniqueID: String? = nil
+    ) -> (builtIn: Payload?, appleDisplay: Payload?, externals: [Payload]) {
+        var preferredBuiltIn: Payload?
+        var firstBuiltIn: Payload?
+        var preferredAppleDisplay: Payload?
+        var firstAppleDisplay: Payload?
+        var externals: [Payload] = []
+
+        for d in descriptors {
+            if isUsableBuiltInCamera(
+                deviceType: d.deviceType,
+                isConnected: d.isConnected,
+                isSuspended: d.isSuspended,
+                transportType: d.transportType,
+                plugInBundleID: d.plugInBundleID,
+                hasValidPluginSignature: d.hasValidBuiltInPlugInSignature,
+                modelID: d.modelID,
+                localizedName: d.localizedName
+            ) {
+                if preferredDefaultUniqueID == d.uniqueID {
+                    preferredBuiltIn = d.payload
+                }
+                if firstBuiltIn == nil {
+                    firstBuiltIn = d.payload
+                }
+            } else if isUsableAppleDisplayCamera(
+                deviceType: d.deviceType,
+                isConnected: d.isConnected,
+                isSuspended: d.isSuspended,
+                transportType: d.transportType,
+                plugInBundleID: d.plugInBundleID,
+                hasValidPluginSignature: d.deviceType == .builtInWideAngleCamera
+                    ? d.hasValidExternalPlugInSignature
+                    : (d.hasValidExternalPlugInSignature || d.hasValidBuiltInPlugInSignature),
+                manufacturer: d.manufacturer,
+                modelID: d.modelID,
+                localizedName: d.localizedName
+            ) {
+                if preferredDefaultUniqueID == d.uniqueID {
+                    preferredAppleDisplay = d.payload
+                }
+                if firstAppleDisplay == nil {
+                    firstAppleDisplay = d.payload
+                }
+            } else if isUsableExternalCamera(
+                deviceType: d.deviceType,
+                isConnected: d.isConnected,
+                isSuspended: d.isSuspended,
+                transportType: d.transportType,
+                plugInBundleID: d.plugInBundleID,
+                hasValidPluginSignature: d.hasValidExternalPlugInSignature,
+                modelID: d.modelID,
+                localizedName: d.localizedName
+            ) {
+                externals.append(d.payload)
+            }
+        }
+
+        return (
+            builtIn: preferredBuiltIn ?? firstBuiltIn,
+            appleDisplay: preferredAppleDisplay ?? firstAppleDisplay,
+            externals: externals
+        )
+    }
+
     /// Single-pass discovery of Apple display and eligible third-party external cameras using one
     /// `AVCaptureDevice.DiscoverySession` and one `CMIODeviceCatalog` snapshot.
     private static func discoverExternalCandidates(
         using catalog: CMIODeviceCatalog
     ) -> (appleDisplay: CameraDeviceSelection?, externals: [CameraDeviceSelection]) {
+        let preferredDefaultID = AVCaptureDevice.default(
+            .builtInWideAngleCamera,
+            for: .video,
+            position: .unspecified
+        )?.uniqueID
         let discovery = AVCaptureDevice.DiscoverySession(
-            deviceTypes: [.external],
+            deviceTypes: externalCandidateDiscoveryDeviceTypes,
             mediaType: .video,
             position: .unspecified
         )
-        var appleDisplay: CameraDeviceSelection?
+        var preferredAppleDisplay: CameraDeviceSelection?
+        var firstAppleDisplay: CameraDeviceSelection?
         var externals: [CameraDeviceSelection] = []
         for device in discovery.devices {
             let meta = catalog.metadata(for: device)
+            if isUsableBuiltInCamera(device, plugInBundleID: meta.plugInBundleID) {
+                continue
+            }
             if isUsableAppleDisplayCamera(device, metadata: meta) {
-                if appleDisplay == nil {
-                    appleDisplay = CameraDeviceSelection(
-                        device: device,
-                        identity: makeDeviceIdentity(for: device, source: .appleDisplay, manufacturer: meta.manufacturer)
-                    )
+                let selection = CameraDeviceSelection(
+                    device: device,
+                    identity: makeDeviceIdentity(for: device, source: .appleDisplay, manufacturer: meta.manufacturer)
+                )
+                if preferredDefaultID == device.uniqueID {
+                    preferredAppleDisplay = selection
+                }
+                if firstAppleDisplay == nil {
+                    firstAppleDisplay = selection
                 }
             } else if isUsableExternalCamera(device, metadata: meta) {
                 externals.append(
@@ -841,7 +1020,7 @@ nonisolated enum CameraDeviceSelector {
                 )
             }
         }
-        return (appleDisplay, externals)
+        return (preferredAppleDisplay ?? firstAppleDisplay, externals)
     }
 
     /// Runs strictly off `@MainActor` (on `sessionQueue`): discovers enrollment camera candidates
@@ -1010,13 +1189,14 @@ nonisolated enum CameraDeviceSelector {
         )?.uniqueID
 
         let discovery = AVCaptureDevice.DiscoverySession(
-            deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera],
+            deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera, .deskViewCamera],
             mediaType: .video,
             position: .unspecified
         )
 
         var preferredBuiltInUsableID: String?
         var firstBuiltInUsableID: String?
+        var preferredAppleDisplayUsableID: String?
         var firstAppleDisplayUsableID: String?
 
         let evaluated: [(
@@ -1047,8 +1227,13 @@ nonisolated enum CameraDeviceSelector {
                 if firstBuiltInUsableID == nil {
                     firstBuiltInUsableID = device.uniqueID
                 }
-            } else if isAppleDisplayUsable, firstAppleDisplayUsableID == nil {
-                firstAppleDisplayUsableID = device.uniqueID
+            } else if isAppleDisplayUsable {
+                if preferredBuiltInID == device.uniqueID {
+                    preferredAppleDisplayUsableID = device.uniqueID
+                }
+                if firstAppleDisplayUsableID == nil {
+                    firstAppleDisplayUsableID = device.uniqueID
+                }
             }
 
             return (
@@ -1063,6 +1248,7 @@ nonisolated enum CameraDeviceSelector {
 
         let defaultSelectedID = preferredBuiltInUsableID
             ?? firstBuiltInUsableID
+            ?? preferredAppleDisplayUsableID
             ?? firstAppleDisplayUsableID
 
         return evaluated.map { item in

@@ -766,6 +766,282 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
         "Apple display camera backed by built-in capture daemon must require valid Apple code signature"
     )
 
+    // Real macOS AVFCapture (`-[AVCaptureDALDevice deviceType]`) reports `.builtInWideAngleCamera`
+    // (NOT `.external`) for Apple-manufactured USB/PCI display cameras such as Apple Studio Display
+    // (`0x05AC:0x1114` / `0x1116` / `0x1118`) and legacy Apple displays (`DAL.VDC-4`).
+    try check(
+        CameraDeviceSelector.externalCandidateDiscoveryDeviceTypes == [.builtInWideAngleCamera, .external]
+            && !CameraDeviceSelector.externalCandidateDiscoveryDeviceTypes.contains(.deskViewCamera)
+            && !CameraDeviceSelector.externalCandidateDiscoveryDeviceTypes.contains(.continuityCamera),
+        "External/Apple-display discovery must include both .builtInWideAngleCamera and .external while excluding Desk View and Continuity"
+    )
+    try check(
+        CameraDeviceSelector.isUsableAppleDisplayCamera(
+            deviceType: .builtInWideAngleCamera,
+            isConnected: true,
+            isSuspended: false,
+            transportType: 0x75736220, // USB ('usb ')
+            plugInBundleID: "com.apple.cmio.uvcassistantextension",
+            hasValidPluginSignature: true,
+            manufacturer: "Apple Inc.",
+            modelID: "UVC Camera VendorID_1452 ProductID_4372",
+            localizedName: "Studio Display Camera"
+        ) && !CameraDeviceSelector.isUsableBuiltInCamera(
+            deviceType: .builtInWideAngleCamera,
+            isConnected: true,
+            isSuspended: false,
+            transportType: 0x75736220,
+            plugInBundleID: "com.apple.cmio.uvcassistantextension",
+            hasValidPluginSignature: true,
+            modelID: "UVC Camera VendorID_1452 ProductID_4372",
+            localizedName: "Studio Display Camera"
+        ),
+        "Apple Studio Display main camera (.builtInWideAngleCamera + UVC extension) must classify as .appleDisplay and never .builtIn"
+    )
+    try check(
+        CameraDeviceSelector.isUsableAppleDisplayCamera(
+            deviceType: .builtInWideAngleCamera,
+            isConnected: true,
+            isSuspended: false,
+            transportType: 0x75736220,
+            plugInBundleID: "com.apple.cmio.DAL.VDC-4",
+            hasValidPluginSignature: true,
+            manufacturer: "Apple Inc.",
+            modelID: "UVC Camera VendorID_1452 ProductID_34049",
+            localizedName: "Display iSight"
+        ) && CameraDeviceSelector.isUsableAppleDisplayCamera(
+            deviceType: .builtInWideAngleCamera,
+            isConnected: true,
+            isSuspended: false,
+            transportType: 0x70636920, // PCI ('pci ')
+            plugInBundleID: "com.apple.cmio.DAL.VDC-4",
+            hasValidPluginSignature: true,
+            manufacturer: "Apple Inc.",
+            modelID: "Apple Thunderbolt Display Camera",
+            localizedName: "FaceTime HD Camera (Display)"
+        ),
+        "Legacy Apple displays (.builtInWideAngleCamera + DAL.VDC-4 over USB/PCI) must classify as usable Apple displays"
+    )
+    // Studio Display companion Desk View stream shares plug-in, transport, manufacturer, and USB PID,
+    // differentiated only by `.deskViewCamera` — must be rejected by all three classifiers.
+    try check(
+        !CameraDeviceSelector.isUsableBuiltInCamera(
+            deviceType: .deskViewCamera,
+            isConnected: true,
+            isSuspended: false,
+            transportType: 0x75736220,
+            plugInBundleID: "com.apple.cmio.uvcassistantextension",
+            hasValidPluginSignature: true,
+            modelID: "UVC Camera VendorID_1452 ProductID_4372",
+            localizedName: "Studio Display Desk View Camera"
+        ) && !CameraDeviceSelector.isUsableAppleDisplayCamera(
+            deviceType: .deskViewCamera,
+            isConnected: true,
+            isSuspended: false,
+            transportType: 0x75736220,
+            plugInBundleID: "com.apple.cmio.uvcassistantextension",
+            hasValidPluginSignature: true,
+            manufacturer: "Apple Inc.",
+            modelID: "UVC Camera VendorID_1452 ProductID_4372",
+            localizedName: "Studio Display Desk View Camera"
+        ) && !CameraDeviceSelector.isUsableExternalCamera(
+            deviceType: .deskViewCamera,
+            isConnected: true,
+            isSuspended: false,
+            transportType: 0x75736220,
+            plugInBundleID: "com.apple.cmio.uvcassistantextension",
+            hasValidPluginSignature: true,
+            modelID: "UVC Camera VendorID_1452 ProductID_4372",
+            localizedName: "Studio Display Desk View Camera"
+        ),
+        "Studio Display Desk View Camera (.deskViewCamera) must be rejected by all camera selectors"
+    )
+    // Busy Thunderbolt wake USB vendor-string fallback ("Unknown" / nil) must still accept known Apple display PIDs,
+    // while rejecting explicit third-party vendors, non-display PIDs (including T2 iBridge 34068), and malformed suffixes.
+    for validDisplayModelID in [
+        "UVC Camera VendorID_1452 ProductID_4372",
+        "UVC Camera VendorID_1452 ProductID_4374",
+        "UVC Camera VendorID_1452 ProductID_4376",
+        "USB Camera VID:1452 PID:4372",
+    ] {
+        for fallbackManufacturer in [nil, "Unknown"] as [String?] {
+            try check(
+                CameraDeviceSelector.isUsableAppleDisplayCamera(
+                    deviceType: .external,
+                    isConnected: true,
+                    isSuspended: false,
+                    transportType: 0x75736220,
+                    plugInBundleID: "com.apple.cmio.uvcassistantextension",
+                    hasValidPluginSignature: true,
+                    manufacturer: fallbackManufacturer,
+                    modelID: validDisplayModelID,
+                    localizedName: "Studio Display Camera"
+                ),
+                "Known Apple display modelID \(validDisplayModelID) must recover when USB vendor string is \(fallbackManufacturer ?? "nil")"
+            )
+        }
+    }
+    try check(
+        !CameraDeviceSelector.isUsableAppleDisplayCamera(
+            deviceType: .external,
+            isConnected: true,
+            isSuspended: false,
+            transportType: 0x75736220,
+            plugInBundleID: "com.apple.cmio.uvcassistantextension",
+            hasValidPluginSignature: true,
+            manufacturer: "Logitech",
+            modelID: "UVC Camera VendorID_1452 ProductID_4372",
+            localizedName: "Spoofed Webcam"
+        ),
+        "Explicit third-party manufacturer must never qualify for Apple display exemption even with Apple display modelID"
+    )
+    for rejectedFallbackModelID in [
+        "UVC Camera VendorID_1452 ProductID_34068", // T2 iBridge built-in camera (not an external display)
+        "UVC Camera VendorID_1452 ProductID_9999",
+        "UVC Camera VendorID_1452 ProductID_4372evil",
+    ] {
+        try check(
+            !CameraDeviceSelector.isUsableAppleDisplayCamera(
+                deviceType: .external,
+                isConnected: true,
+                isSuspended: false,
+                transportType: 0x75736220,
+                plugInBundleID: "com.apple.cmio.uvcassistantextension",
+                hasValidPluginSignature: true,
+                manufacturer: "Unknown",
+                modelID: rejectedFallbackModelID,
+                localizedName: "USB Camera"
+            ),
+            "Non-display or malformed Apple USB modelID \(rejectedFallbackModelID) must be rejected under Unknown manufacturer fallback"
+        )
+    }
+    // Mutual exclusion: true built-in Mac ISP cameras must never classify as `.appleDisplay` or `.external`.
+    for ispPlugInID in ["com.apple.cameracaptured", "com.apple.appleh13camerad"] {
+        try check(
+            CameraDeviceSelector.isUsableBuiltInCamera(
+                deviceType: .builtInWideAngleCamera,
+                isConnected: true,
+                isSuspended: false,
+                transportType: CameraDeviceSelector.builtInTransportType,
+                plugInBundleID: ispPlugInID,
+                hasValidPluginSignature: true,
+                modelID: "FaceTime HD Camera",
+                localizedName: "FaceTime HD Camera"
+            ) && !CameraDeviceSelector.isUsableAppleDisplayCamera(
+                deviceType: .builtInWideAngleCamera,
+                isConnected: true,
+                isSuspended: false,
+                transportType: CameraDeviceSelector.builtInTransportType,
+                plugInBundleID: ispPlugInID,
+                hasValidPluginSignature: true,
+                manufacturer: "Apple Inc.",
+                modelID: "FaceTime HD Camera",
+                localizedName: "FaceTime HD Camera"
+            ) && !CameraDeviceSelector.isUsableExternalCamera(
+                deviceType: .builtInWideAngleCamera,
+                isConnected: true,
+                isSuspended: false,
+                transportType: CameraDeviceSelector.builtInTransportType,
+                plugInBundleID: ispPlugInID,
+                hasValidPluginSignature: true,
+                modelID: "FaceTime HD Camera",
+                localizedName: "FaceTime HD Camera"
+            ),
+            "Built-in Mac ISP camera (\(ispPlugInID)) must remain strictly .builtIn and never classify as .appleDisplay or .external"
+        )
+    }
+    // Disallowed CMIO plug-ins, virtual transport, and virtual names must remain rejected even when
+    // reporting `.builtInWideAngleCamera` + USB transport + `"Apple Inc."`.
+    for disallowedPlugIn in [
+        "com.apple.cmio.ContinuityCaptureAgent",
+        "com.apple.cmio.DAL.iOSScreenCapture",
+        "com.apple.cmio.videodriverkithostextension",
+    ] {
+        try check(
+            !CameraDeviceSelector.isUsableBuiltInCamera(
+                deviceType: .builtInWideAngleCamera,
+                isConnected: true,
+                isSuspended: false,
+                transportType: 0x75736220,
+                plugInBundleID: disallowedPlugIn,
+                hasValidPluginSignature: true,
+                modelID: "Camera",
+                localizedName: "Camera"
+            ) && !CameraDeviceSelector.isUsableAppleDisplayCamera(
+                deviceType: .builtInWideAngleCamera,
+                isConnected: true,
+                isSuspended: false,
+                transportType: 0x75736220,
+                plugInBundleID: disallowedPlugIn,
+                hasValidPluginSignature: true,
+                manufacturer: "Apple Inc.",
+                modelID: "Camera",
+                localizedName: "Camera"
+            ) && !CameraDeviceSelector.isUsableExternalCamera(
+                deviceType: .builtInWideAngleCamera,
+                isConnected: true,
+                isSuspended: false,
+                transportType: 0x75736220,
+                plugInBundleID: disallowedPlugIn,
+                hasValidPluginSignature: true,
+                modelID: "Camera",
+                localizedName: "Camera"
+            ),
+            "Disallowed plug-in \(disallowedPlugIn) must be rejected even under .builtInWideAngleCamera + USB + Apple Inc."
+        )
+    }
+    try check(
+        !CameraDeviceSelector.isUsableBuiltInCamera(
+            deviceType: .builtInWideAngleCamera,
+            isConnected: true,
+            isSuspended: false,
+            transportType: 0x76697274,
+            plugInBundleID: "com.apple.cmio.uvcassistantextension",
+            hasValidPluginSignature: true,
+            modelID: "Studio Display Camera",
+            localizedName: "Studio Display Camera"
+        ) && !CameraDeviceSelector.isUsableAppleDisplayCamera(
+            deviceType: .builtInWideAngleCamera,
+            isConnected: true,
+            isSuspended: false,
+            transportType: 0x76697274,
+            plugInBundleID: "com.apple.cmio.uvcassistantextension",
+            hasValidPluginSignature: true,
+            manufacturer: "Apple Inc.",
+            modelID: "Studio Display Camera",
+            localizedName: "Studio Display Camera"
+        ) && !CameraDeviceSelector.isUsableExternalCamera(
+            deviceType: .builtInWideAngleCamera,
+            isConnected: true,
+            isSuspended: false,
+            transportType: 0x76697274,
+            plugInBundleID: "com.apple.cmio.uvcassistantextension",
+            hasValidPluginSignature: true,
+            modelID: "Studio Display Camera",
+            localizedName: "Studio Display Camera"
+        ) && !CameraDeviceSelector.isUsableAppleDisplayCamera(
+            deviceType: .builtInWideAngleCamera,
+            isConnected: true,
+            isSuspended: false,
+            transportType: 0x75736220,
+            plugInBundleID: "com.apple.cmio.uvcassistantextension",
+            hasValidPluginSignature: true,
+            manufacturer: "Apple Inc.",
+            modelID: "Virtual Studio Display",
+            localizedName: "Virtual Camera"
+        ) && !CameraDeviceSelector.isUsableExternalCamera(
+            deviceType: .builtInWideAngleCamera,
+            isConnected: true,
+            isSuspended: false,
+            transportType: 0x75736220,
+            plugInBundleID: "com.apple.cmio.uvcassistantextension",
+            hasValidPluginSignature: true,
+            modelID: "Virtual Studio Display",
+            localizedName: "Virtual Camera"
+        ),
+        "Virtual transport and virtual-named devices must remain rejected under .builtInWideAngleCamera"
+    )
+
     // Built-in Mac camera policy across Apple Silicon ISP generations (Issue #12 regression guard):
     // M1/M2/M3 H13 ISP (`com.apple.appleh13camerad`), H16 ISP (`com.apple.appleh16camerad`),
     // Exclaves (`com.apple.cameracaptured`), future H-series daemons, and legacy `AppleCamera` DAL.
@@ -1258,6 +1534,289 @@ private func testS3EnrollmentCameraSelectionFlow() async throws {
     )
     guard case .unavailable = mfgMismatchApprovedSelection else {
         throw CoreSecurityTestError.failed("Previously approved record with mismatched manufacturer must not auto-approve")
+    }
+
+    // End-to-end `CameraDeviceSelector.partitionCandidates` + `EnrollmentCameraSelectionFlow` topologies
+    // reproducing real macOS Studio Display attributes (`.builtInWideAngleCamera` + `uvcassistantextension`).
+    let studioMainCand = FullTestCameraCandidate(
+        matchIdentity: ExternalCameraMatchIdentity(
+            uniqueID: "studio-display-main",
+            modelID: "UVC Camera VendorID_1452 ProductID_4372",
+            manufacturer: "Apple Inc."
+        )
+    )
+    let studioSecondCand = FullTestCameraCandidate(
+        matchIdentity: ExternalCameraMatchIdentity(
+            uniqueID: "studio-display-secondary",
+            modelID: "UVC Camera VendorID_1452 ProductID_4372",
+            manufacturer: "Apple Inc."
+        )
+    )
+    let studioDeskViewCand = FullTestCameraCandidate(
+        matchIdentity: ExternalCameraMatchIdentity(
+            uniqueID: "studio-display-deskview",
+            modelID: "UVC Camera VendorID_1452 ProductID_4372",
+            manufacturer: "Apple Inc."
+        )
+    )
+    let macBookBuiltInCand = FullTestCameraCandidate(
+        matchIdentity: ExternalCameraMatchIdentity(
+            uniqueID: "macbook-builtin",
+            modelID: "MacBook Pro Camera",
+            manufacturer: "Apple Inc."
+        )
+    )
+    let continuityCand = FullTestCameraCandidate(
+        matchIdentity: ExternalCameraMatchIdentity(
+            uniqueID: "iphone-continuity",
+            modelID: "iPhone18,4",
+            manufacturer: "Apple Inc."
+        )
+    )
+    let obsVirtualCand = FullTestCameraCandidate(
+        matchIdentity: ExternalCameraMatchIdentity(
+            uniqueID: "obs-virtual",
+            modelID: "OBS Camera Extension",
+            manufacturer: "OBS Project"
+        )
+    )
+    let applesauceUVCCand = FullTestCameraCandidate(
+        matchIdentity: ExternalCameraMatchIdentity(
+            uniqueID: "applesauce-uvc",
+            modelID: "UVC Camera VendorID_4660 ProductID_22136",
+            manufacturer: "Applesauce Labs"
+        )
+    )
+
+    let studioMainDesc = CameraDeviceSelector.EvaluatedCameraDescriptor(
+        payload: studioMainCand,
+        uniqueID: studioMainCand.matchIdentity.uniqueID,
+        deviceType: .builtInWideAngleCamera,
+        isConnected: true,
+        isSuspended: false,
+        transportType: 0x75736220,
+        plugInBundleID: "com.apple.cmio.uvcassistantextension",
+        hasValidBuiltInPlugInSignature: false,
+        hasValidExternalPlugInSignature: true,
+        manufacturer: "Apple Inc.",
+        modelID: studioMainCand.matchIdentity.modelID,
+        localizedName: "Studio Display Camera"
+    )
+    let studioSecondDesc = CameraDeviceSelector.EvaluatedCameraDescriptor(
+        payload: studioSecondCand,
+        uniqueID: studioSecondCand.matchIdentity.uniqueID,
+        deviceType: .builtInWideAngleCamera,
+        isConnected: true,
+        isSuspended: false,
+        transportType: 0x75736220,
+        plugInBundleID: "com.apple.cmio.uvcassistantextension",
+        hasValidBuiltInPlugInSignature: false,
+        hasValidExternalPlugInSignature: true,
+        manufacturer: "Apple Inc.",
+        modelID: studioSecondCand.matchIdentity.modelID,
+        localizedName: "Studio Display Camera"
+    )
+    let studioDeskViewDesc = CameraDeviceSelector.EvaluatedCameraDescriptor(
+        payload: studioDeskViewCand,
+        uniqueID: studioDeskViewCand.matchIdentity.uniqueID,
+        deviceType: .deskViewCamera,
+        isConnected: true,
+        isSuspended: false,
+        transportType: 0x75736220,
+        plugInBundleID: "com.apple.cmio.uvcassistantextension",
+        hasValidBuiltInPlugInSignature: false,
+        hasValidExternalPlugInSignature: true,
+        manufacturer: "Apple Inc.",
+        modelID: studioDeskViewCand.matchIdentity.modelID,
+        localizedName: "Studio Display Desk View Camera"
+    )
+    let suspendedBuiltInDesc = CameraDeviceSelector.EvaluatedCameraDescriptor(
+        payload: macBookBuiltInCand,
+        uniqueID: macBookBuiltInCand.matchIdentity.uniqueID,
+        deviceType: .builtInWideAngleCamera,
+        isConnected: true,
+        isSuspended: true,
+        transportType: CameraDeviceSelector.builtInTransportType,
+        plugInBundleID: "com.apple.cameracaptured",
+        hasValidBuiltInPlugInSignature: true,
+        hasValidExternalPlugInSignature: false,
+        manufacturer: "Apple Inc.",
+        modelID: macBookBuiltInCand.matchIdentity.modelID,
+        localizedName: "MacBook Pro Camera"
+    )
+    let activeBuiltInDesc = CameraDeviceSelector.EvaluatedCameraDescriptor(
+        payload: macBookBuiltInCand,
+        uniqueID: macBookBuiltInCand.matchIdentity.uniqueID,
+        deviceType: .builtInWideAngleCamera,
+        isConnected: true,
+        isSuspended: false,
+        transportType: CameraDeviceSelector.builtInTransportType,
+        plugInBundleID: "com.apple.cameracaptured",
+        hasValidBuiltInPlugInSignature: true,
+        hasValidExternalPlugInSignature: false,
+        manufacturer: "Apple Inc.",
+        modelID: macBookBuiltInCand.matchIdentity.modelID,
+        localizedName: "MacBook Pro Camera"
+    )
+    let continuityDesc = CameraDeviceSelector.EvaluatedCameraDescriptor(
+        payload: continuityCand,
+        uniqueID: continuityCand.matchIdentity.uniqueID,
+        deviceType: .builtInWideAngleCamera,
+        isConnected: true,
+        isSuspended: false,
+        transportType: 0x75736220,
+        plugInBundleID: "com.apple.cmio.ContinuityCaptureAgent",
+        hasValidBuiltInPlugInSignature: false,
+        hasValidExternalPlugInSignature: false,
+        manufacturer: "Apple Inc.",
+        modelID: continuityCand.matchIdentity.modelID,
+        localizedName: "iPhone Camera"
+    )
+    let obsVirtualDesc = CameraDeviceSelector.EvaluatedCameraDescriptor(
+        payload: obsVirtualCand,
+        uniqueID: obsVirtualCand.matchIdentity.uniqueID,
+        deviceType: .external,
+        isConnected: true,
+        isSuspended: false,
+        transportType: 0x76697274,
+        plugInBundleID: "com.obsproject.obs-studio.mac-camera-extension",
+        hasValidBuiltInPlugInSignature: false,
+        hasValidExternalPlugInSignature: false,
+        manufacturer: "OBS Project",
+        modelID: obsVirtualCand.matchIdentity.modelID,
+        localizedName: "OBS Virtual Camera"
+    )
+    let applesauceDesc = CameraDeviceSelector.EvaluatedCameraDescriptor(
+        payload: applesauceUVCCand,
+        uniqueID: applesauceUVCCand.matchIdentity.uniqueID,
+        deviceType: .builtInWideAngleCamera,
+        isConnected: true,
+        isSuspended: false,
+        transportType: 0x75736220,
+        plugInBundleID: "com.apple.cmio.uvcassistantextension",
+        hasValidBuiltInPlugInSignature: false,
+        hasValidExternalPlugInSignature: true,
+        manufacturer: "Applesauce Labs",
+        modelID: applesauceUVCCand.matchIdentity.modelID,
+        localizedName: "Applesauce Webcam"
+    )
+
+    // Topology 1: Desktop Mac (Mac mini / Mac Studio) + Studio Display main + Studio Display Desk View.
+    let desktopPartition = CameraDeviceSelector.partitionCandidates([studioDeskViewDesc, studioMainDesc])
+    try check(
+        desktopPartition.builtIn == nil
+            && desktopPartition.appleDisplay?.matchIdentity == studioMainCand.matchIdentity
+            && desktopPartition.externals.isEmpty,
+        "Desktop Mac + Studio Display must select Studio Display main camera as .appleDisplay and reject Desk View"
+    )
+    let desktopProbe = CameraSelectionFlowProbe()
+    let desktopResolution = await EnrollmentCameraSelectionFlow.resolve(
+        candidates: EnrollmentCameraCandidates(
+            builtIn: desktopPartition.builtIn,
+            appleDisplay: desktopPartition.appleDisplay,
+            external: desktopPartition.externals.first
+        ),
+        approvedExternalCamera: nil,
+        matchIdentity: { $0.matchIdentity },
+        confirmExternal: { _ in
+            desktopProbe.recordConfirmation()
+            return true
+        },
+        revalidate: { _ in
+            desktopProbe.recordRevalidation()
+            return EnrollmentCameraCandidates(builtIn: nil, appleDisplay: nil, external: nil)
+        }
+    )
+    guard case .appleDisplay(let resolvedDesktopDisplay) = desktopResolution else {
+        throw CoreSecurityTestError.failed("Desktop Mac + Studio Display enrollment must resolve to .appleDisplay (never .noCamera)")
+    }
+    try check(
+        resolvedDesktopDisplay.matchIdentity == studioMainCand.matchIdentity
+            && desktopProbe.counts().confirmations == 0
+            && desktopProbe.counts().revalidations == 0,
+        "Desktop Mac + Studio Display must proceed directly without external-camera consent prompts"
+    )
+
+    // Topology 2: Clamshell MacBook (suspended built-in) + Studio Display + Continuity + OBS Virtual.
+    let clamshellPartition = CameraDeviceSelector.partitionCandidates(
+        [suspendedBuiltInDesc, continuityDesc, obsVirtualDesc, studioDeskViewDesc, studioMainDesc]
+    )
+    try check(
+        clamshellPartition.builtIn == nil
+            && clamshellPartition.appleDisplay?.matchIdentity == studioMainCand.matchIdentity
+            && clamshellPartition.externals.isEmpty,
+        "Clamshell MacBook + Studio Display must select Studio Display main camera and ignore suspended built-in / Continuity / OBS"
+    )
+
+    // Topology 3: Open-lid MacBook + Studio Display (even if macOS default points to Studio Display).
+    let openLidPartition = CameraDeviceSelector.partitionCandidates(
+        [studioMainDesc, activeBuiltInDesc],
+        preferredDefaultUniqueID: studioMainCand.matchIdentity.uniqueID
+    )
+    try check(
+        openLidPartition.builtIn?.matchIdentity == macBookBuiltInCand.matchIdentity
+            && openLidPartition.appleDisplay?.matchIdentity == studioMainCand.matchIdentity,
+        "Open-lid MacBook + Studio Display must retain built-in camera as .builtIn"
+    )
+    let openLidResolution = await EnrollmentCameraSelectionFlow.resolve(
+        candidates: EnrollmentCameraCandidates(
+            builtIn: openLidPartition.builtIn,
+            appleDisplay: openLidPartition.appleDisplay,
+            external: openLidPartition.externals.first
+        ),
+        approvedExternalCamera: nil,
+        matchIdentity: { $0.matchIdentity },
+        confirmExternal: nil,
+        revalidate: { _ in EnrollmentCameraCandidates(builtIn: nil, appleDisplay: nil, external: nil) }
+    )
+    guard case .builtIn(let resolvedOpenLidBuiltIn) = openLidResolution,
+          resolvedOpenLidBuiltIn.matchIdentity == macBookBuiltInCand.matchIdentity else {
+        throw CoreSecurityTestError.failed("Open-lid MacBook must still prefer built-in camera over Studio Display")
+    }
+
+    // Topology 4: Dual Studio Displays honoring macOS preferred default camera.
+    let dualDisplayPartition = CameraDeviceSelector.partitionCandidates(
+        [studioMainDesc, studioSecondDesc],
+        preferredDefaultUniqueID: studioSecondCand.matchIdentity.uniqueID
+    )
+    try check(
+        dualDisplayPartition.builtIn == nil
+            && dualDisplayPartition.appleDisplay?.matchIdentity == studioSecondCand.matchIdentity,
+        "Dual Studio Displays must prefer the system default Studio Display camera"
+    )
+
+    // Topology 5: Non-Apple UVC webcam whose manufacturer starts with "Apple" ("Applesauce Labs")
+    // gets `.builtInWideAngleCamera` from AVFoundation — must NOT be exempted, must require external consent.
+    let applesaucePartition = CameraDeviceSelector.partitionCandidates([applesauceDesc])
+    try check(
+        applesaucePartition.builtIn == nil
+            && applesaucePartition.appleDisplay == nil
+            && applesaucePartition.externals.map(\.matchIdentity) == [applesauceUVCCand.matchIdentity],
+        "Third-party UVC camera whose manufacturer starts with 'Apple' must route through explicit external consent"
+    )
+    let applesauceProbe = CameraSelectionFlowProbe()
+    let applesauceResolution = await EnrollmentCameraSelectionFlow.resolve(
+        candidates: EnrollmentCameraCandidates(
+            builtIn: applesaucePartition.builtIn,
+            appleDisplay: applesaucePartition.appleDisplay,
+            external: applesaucePartition.externals.first
+        ),
+        approvedExternalCamera: nil,
+        matchIdentity: { $0.matchIdentity },
+        confirmExternal: { _ in
+            applesauceProbe.recordConfirmation()
+            return true
+        },
+        revalidate: { _ in
+            applesauceProbe.recordRevalidation()
+            return EnrollmentCameraCandidates(builtIn: nil, appleDisplay: nil, external: applesauceUVCCand)
+        }
+    )
+    guard case .external(let resolvedApplesauce, _) = applesauceResolution,
+          resolvedApplesauce.matchIdentity == applesauceUVCCand.matchIdentity,
+          applesauceProbe.counts().confirmations == 1,
+          applesauceProbe.counts().revalidations == 1 else {
+        throw CoreSecurityTestError.failed("Third-party 'Applesauce Labs' UVC camera must prompt once and revalidate as .external")
     }
 
     print("[PASS] S3b: engine enrollment selection, Apple display exemption, full identity revalidation & consent cancellation verified.")
