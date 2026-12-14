@@ -111,6 +111,12 @@ jobs:
       signing_mode: ${{ steps.signing_config.outputs.signing_mode }}
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: false
+          lfs: false
+
       - name: Resolve release tag, channel, commit SHA, and monotonic build number
         id: release
         env:
@@ -399,6 +405,7 @@ jobs:
       ref_stable_app_icns_sha256: ${{ steps.build_bundles.outputs.ref_stable_app_icns_sha256 }}
       ref_beta_app_icns_sha256: ${{ steps.build_bundles.outputs.ref_beta_app_icns_sha256 }}
       ref_stable_prefpane_icns_sha256: ${{ steps.build_bundles.outputs.ref_stable_prefpane_icns_sha256 }}
+      ref_beta_prefpane_icns_sha256: ${{ steps.build_bundles.outputs.ref_beta_prefpane_icns_sha256 }}
 
     steps:
       - name: Checkout pinned release commit
