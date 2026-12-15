@@ -21,9 +21,9 @@
 //
 
 import AppKit
+import Combine
 import CoreGraphics
 import Foundation
-import Observation
 import os
 import QuartzCore
 
@@ -175,8 +175,7 @@ nonisolated extension AuthenticationSession: LockScreenAuthenticationSessionRunn
 // MARK: - Resident Agent Orchestrator
 
 @MainActor
-@Observable
-final class LockScreenUnlockAgent {
+final class LockScreenUnlockAgent: ObservableObject {
     private static let logger = Logger(subsystem: "ryo.RecognizeMe", category: "UnlockAgent")
     private static let statusIOQueue = DispatchQueue(label: "ryo.RecognizeMe.agentStatusIO", qos: .utility)
     private static let cachedAppVersion = RecognizeMeSettingsStore.currentBundleVersionString()
@@ -185,31 +184,31 @@ final class LockScreenUnlockAgent {
 
     // MARK: - Observable State (Shared with First-Launch Onboarding & Status Publisher)
 
-    private(set) var isRunning: Bool = false
-    private(set) var startupPolicyState: AgentRuntimePolicyState = .uninitialized
-    private(set) var hasInstalledWorkspaceObservers: Bool = false
-    private(set) var currentSettings: RecognizeMeSettings
-    private(set) var phase: AgentUnlockPhase = .stopped
-    private(set) var isScreenLocked: Bool = false
-    private(set) var isConsoleSessionActive: Bool = true
-    private(set) var readinessState: AdjudicatorReadinessState = .noEnrolledTemplate {
+    @Published private(set) var isRunning: Bool = false
+    @Published private(set) var startupPolicyState: AgentRuntimePolicyState = .uninitialized
+    @Published private(set) var hasInstalledWorkspaceObservers: Bool = false
+    @Published private(set) var currentSettings: RecognizeMeSettings
+    @Published private(set) var phase: AgentUnlockPhase = .stopped
+    @Published private(set) var isScreenLocked: Bool = false
+    @Published private(set) var isConsoleSessionActive: Bool = true
+    @Published private(set) var readinessState: AdjudicatorReadinessState = .noEnrolledTemplate {
         didSet {
             if readinessState != oldValue, case .lockedOut(let reason) = readinessState {
                 recordEvent(event: "lockout_engaged", detail: "reason=\(reason.rawValue) startup=\(startupPolicyState.statusName)")
             }
         }
     }
-    private(set) var vaultLoadFailure: VaultLoadFailure?
-    private(set) var escrowReadError: String?
-    private(set) var enrolledUserCount: Int = 0
-    private(set) var hasEscrowedSecret: Bool = false
-    private(set) var adjudicatorCounters: AdjudicatorCounters = AdjudicatorCounters()
-    private(set) var templateEvolutionStatuses: [TemplateEvolutionStatus] = []
-    private(set) var activeSpaceID: UInt64? = nil
-    private(set) var isEdgeLightActive: Bool = false
-    private(set) var lastSpaceAudit: SpaceLifecycleAuditReport? = nil
-    private(set) var lastUnlockTotalDurationMs: Double? = nil
-    private(set) var externalCameraApprovalRecord: ExternalCameraApprovalRecord?
+    @Published private(set) var vaultLoadFailure: VaultLoadFailure?
+    @Published private(set) var escrowReadError: String?
+    @Published private(set) var enrolledUserCount: Int = 0
+    @Published private(set) var hasEscrowedSecret: Bool = false
+    @Published private(set) var adjudicatorCounters: AdjudicatorCounters = AdjudicatorCounters()
+    @Published private(set) var templateEvolutionStatuses: [TemplateEvolutionStatus] = []
+    @Published private(set) var activeSpaceID: UInt64? = nil
+    @Published private(set) var isEdgeLightActive: Bool = false
+    @Published private(set) var lastSpaceAudit: SpaceLifecycleAuditReport? = nil
+    @Published private(set) var lastUnlockTotalDurationMs: Double? = nil
+    @Published private(set) var externalCameraApprovalRecord: ExternalCameraApprovalRecord?
 
     var primaryTemplateEvolutionStatus: TemplateEvolutionStatus? {
         templateEvolutionStatuses.first(where: { $0.faceRole == .primary }) ?? templateEvolutionStatuses.first
@@ -222,80 +221,80 @@ final class LockScreenUnlockAgent {
 
     /// Invoked whenever `sessionMonitor` observes a locked -> unlocked desktop transition
     /// (shared with `SparkleUpdateController` to avoid duplicate DNC unlock observers).
-    @ObservationIgnored var onScreenUnlocked: (@MainActor () -> Void)?
+    var onScreenUnlocked: (@MainActor () -> Void)?
 
     // MARK: - Owned Subsystems (Four Core Responsibilities)
 
-    @ObservationIgnored var configuration: LockScreenUnlockAgentConfiguration
-    @ObservationIgnored let pipelineRuntime: RecognitionPipelineRuntime
-    @ObservationIgnored private let externalCameraApprovalStore: ExternalCameraApprovalStore
-    @ObservationIgnored let permissions: AgentSystemPermissions
-    @ObservationIgnored let islandController: LockScreenIslandController
-    @ObservationIgnored let sessionMonitor: LockScreenSessionMonitor
-    @ObservationIgnored private let cameraFeed: any LockScreenCameraFeeding
-    @ObservationIgnored private let passwordInjector: LockScreenPasswordInjector
-    @ObservationIgnored private let facePresenceDetector: any LockScreenFacePresenceDetecting
-    @ObservationIgnored private let hidInputReader: any LockScreenHIDInputReading
-    @ObservationIgnored private var ambientLightSensor: (any AmbientLightSensorProviding)?
-    @ObservationIgnored private let systemEdgeLightProvider: any SystemEdgeLightActiveProviding
-    @ObservationIgnored private let legacyKeychainMigrationHandler: @Sendable () -> KeychainLegacyMigrationOutcome
-    @ObservationIgnored private let confirmResetPassword: @MainActor () async -> Bool
-    @ObservationIgnored private let authenticationSessionFactory: (@Sendable (Double) throws -> any LockScreenAuthenticationSessionRunning)?
+    var configuration: LockScreenUnlockAgentConfiguration
+    let pipelineRuntime: RecognitionPipelineRuntime
+    private let externalCameraApprovalStore: ExternalCameraApprovalStore
+    let permissions: AgentSystemPermissions
+    let islandController: LockScreenIslandController
+    let sessionMonitor: LockScreenSessionMonitor
+    private let cameraFeed: any LockScreenCameraFeeding
+    private let passwordInjector: LockScreenPasswordInjector
+    private let facePresenceDetector: any LockScreenFacePresenceDetecting
+    private let hidInputReader: any LockScreenHIDInputReading
+    private var ambientLightSensor: (any AmbientLightSensorProviding)?
+    private let systemEdgeLightProvider: any SystemEdgeLightActiveProviding
+    private let legacyKeychainMigrationHandler: @Sendable () -> KeychainLegacyMigrationOutcome
+    private let confirmResetPassword: @MainActor () async -> Bool
+    private let authenticationSessionFactory: (@Sendable (Double) throws -> any LockScreenAuthenticationSessionRunning)?
 
     // MARK: - Lock-Session Runtime Bookkeeping
 
-    @ObservationIgnored private var lifecycleGeneration: UInt64 = 0
-    @ObservationIgnored private var policyReadyTask: Task<Void, Never>?
-    @ObservationIgnored private var startupTask: Task<Void, Never>?
-    @ObservationIgnored private var lockCycleID = UUID()
-    @ObservationIgnored private var lockSessionStartMediaTime: CFTimeInterval?
-    @ObservationIgnored private var lockUIShownMediaTime: CFTimeInterval?
-    @ObservationIgnored private var unlockGate: LockScreenUnlockGate
-    @ObservationIgnored private var edgeLightStateMachine: LockScreenEdgeLightStateMachine
-    @ObservationIgnored private var passwordTypingDetector = LockScreenPasswordTypingDetector()
-    @ObservationIgnored private var edgeLightMonitorTask: Task<Void, Never>?
-    @ObservationIgnored private var cancelSystemEdgeLightObservation: (@MainActor () -> Void)?
-    @ObservationIgnored private var intentInputDetector = LockScreenHIDIntentDetector()
-    @ObservationIgnored private var intentInputMonitorTask: Task<Void, Never>?
-    @ObservationIgnored private var isObservingUnlockGate: Bool = false
-    @ObservationIgnored private var observationGeneration: UInt64 = 0
-    @ObservationIgnored private var isDisplayAsleep: Bool = false
-    @ObservationIgnored private var lastSleepWakeMediaTime: CFTimeInterval? = nil
-    @ObservationIgnored private var authSession: (any LockScreenAuthenticationSessionRunning)?
-    @ObservationIgnored private var activeAttemptTask: Task<Void, Never>?
-    @ObservationIgnored private var attemptTimeoutTask: Task<Void, Never>?
-    @ObservationIgnored private var reauthTimeoutTask: Task<Void, Never>?
-    @ObservationIgnored private var postInjectionWatchdogTask: Task<Void, Never>?
-    @ObservationIgnored private var failedAttemptsInCurrentLock: Int = 0
-    @ObservationIgnored private var didInjectInCurrentLock: Bool = false
-    @ObservationIgnored private var pendingEvolutionMatchInfo: IdentityMatchInfo? = nil
-    @ObservationIgnored private var perceptionSyncTask: Task<Void, Never>?
-    @ObservationIgnored private var dailyDynamicCleanupTask: Task<Void, Never>?
-    @ObservationIgnored private var modelPrewarmTask: Task<Void, Never>?
-    @ObservationIgnored private var modelEvictionTask: Task<Void, Never>?
-    @ObservationIgnored private var displayPausedForSleep: Bool = false
-    @ObservationIgnored private var pausedForScreenSaver: Bool = false
-    @ObservationIgnored private var isScanningActive: Bool = false
-    @ObservationIgnored private var workspaceObservers: [NSObjectProtocol] = []
-    @ObservationIgnored private var isHandlingAttemptOutcome: Bool = false
-    @ObservationIgnored private var isFrameInFlight: Bool = false
-    @ObservationIgnored private var pendingCameraSourceAuditAttempt: Int?
-    @ObservationIgnored private var pendingAuthAttemptStartAudit: (attemptNumber: Int, preserveCarouselVisual: Bool, operationID: UUID)?
-    @ObservationIgnored private var previousLockPresented: Bool = false
-    @ObservationIgnored private var previousOnConsole: Bool = true
-    @ObservationIgnored private var sawLockBeforeOrDuringOffConsole: Bool = false
-    @ObservationIgnored private var activeCycleAllowsTransientRecovery: Bool = false
-    @ObservationIgnored private var transientCameraRetryCount: Int = 0
-    @ObservationIgnored private var cameraRetryTask: Task<Void, Never>? = nil
-    @ObservationIgnored private var readinessRefreshTask: Task<Void, Never>? = nil
-    @ObservationIgnored private var pendingReadinessFollowUp: Bool = false
-    @ObservationIgnored private var pendingForcePublish: Bool = false
-    @ObservationIgnored private var pendingStorageRetry = false
-    @ObservationIgnored private var isResettingLockout = false
-    @ObservationIgnored private var settingsReloadTask: Task<Void, Never>? = nil
-    @ObservationIgnored private var pendingSettingsReload: Bool = false
-    @ObservationIgnored private var lastPublishedSnapshot: RecognizeMeAgentStatusSnapshot? = nil
-    @ObservationIgnored private var lastTooFarAuditMediaTime: CFTimeInterval = -.infinity
+    private var lifecycleGeneration: UInt64 = 0
+    private var policyReadyTask: Task<Void, Never>?
+    private var startupTask: Task<Void, Never>?
+    private var lockCycleID = UUID()
+    private var lockSessionStartMediaTime: CFTimeInterval?
+    private var lockUIShownMediaTime: CFTimeInterval?
+    private var unlockGate: LockScreenUnlockGate
+    private var edgeLightStateMachine: LockScreenEdgeLightStateMachine
+    private var passwordTypingDetector = LockScreenPasswordTypingDetector()
+    private var edgeLightMonitorTask: Task<Void, Never>?
+    private var cancelSystemEdgeLightObservation: (@MainActor () -> Void)?
+    private var intentInputDetector = LockScreenHIDIntentDetector()
+    private var intentInputMonitorTask: Task<Void, Never>?
+    private var isObservingUnlockGate: Bool = false
+    private var observationGeneration: UInt64 = 0
+    private var isDisplayAsleep: Bool = false
+    private var lastSleepWakeMediaTime: CFTimeInterval? = nil
+    private var authSession: (any LockScreenAuthenticationSessionRunning)?
+    private var activeAttemptTask: Task<Void, Never>?
+    private var attemptTimeoutTask: Task<Void, Never>?
+    private var reauthTimeoutTask: Task<Void, Never>?
+    private var postInjectionWatchdogTask: Task<Void, Never>?
+    private var failedAttemptsInCurrentLock: Int = 0
+    private var didInjectInCurrentLock: Bool = false
+    private var pendingEvolutionMatchInfo: IdentityMatchInfo? = nil
+    private var perceptionSyncTask: Task<Void, Never>?
+    private var dailyDynamicCleanupTask: Task<Void, Never>?
+    private var modelPrewarmTask: Task<Void, Never>?
+    private var modelEvictionTask: Task<Void, Never>?
+    private var displayPausedForSleep: Bool = false
+    private var pausedForScreenSaver: Bool = false
+    private var isScanningActive: Bool = false
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var isHandlingAttemptOutcome: Bool = false
+    private var isFrameInFlight: Bool = false
+    private var pendingCameraSourceAuditAttempt: Int?
+    private var pendingAuthAttemptStartAudit: (attemptNumber: Int, preserveCarouselVisual: Bool, operationID: UUID)?
+    private var previousLockPresented: Bool = false
+    private var previousOnConsole: Bool = true
+    private var sawLockBeforeOrDuringOffConsole: Bool = false
+    private var activeCycleAllowsTransientRecovery: Bool = false
+    private var transientCameraRetryCount: Int = 0
+    private var cameraRetryTask: Task<Void, Never>? = nil
+    private var readinessRefreshTask: Task<Void, Never>? = nil
+    private var pendingReadinessFollowUp: Bool = false
+    private var pendingForcePublish: Bool = false
+    private var pendingStorageRetry = false
+    private var isResettingLockout = false
+    private var settingsReloadTask: Task<Void, Never>? = nil
+    private var pendingSettingsReload: Bool = false
+    private var lastPublishedSnapshot: RecognizeMeAgentStatusSnapshot? = nil
+    private var lastTooFarAuditMediaTime: CFTimeInterval = -.infinity
 
     init(
         configuration: LockScreenUnlockAgentConfiguration = LockScreenUnlockAgentConfiguration(),

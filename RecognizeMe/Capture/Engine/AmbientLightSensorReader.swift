@@ -14,7 +14,6 @@ import Darwin
 import Foundation
 import IOKit
 import os
-import Synchronization
 
 // MARK: - Lighting Supply Source & Fallback Contracts
 
@@ -195,7 +194,7 @@ nonisolated final class IOHIDAmbientLightSensorReader: AmbientLightSensorProvidi
 
     private static let logger = Logger(subsystem: "ryo.RecognizeMe", category: "Lighting")
 
-    private let state = Mutex<SensorState>(SensorState())
+    private let state = RecognizeMeMutex<SensorState>(SensorState())
     private let iokitHandle: UnsafeMutableRawPointer?
     private let symbols: ResolvedSymbols?
     private let reprobeCooldownSeconds: CFAbsoluteTime = 2.0

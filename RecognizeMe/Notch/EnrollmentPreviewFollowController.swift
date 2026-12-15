@@ -387,7 +387,7 @@ nonisolated struct EnrollmentPreviewFollowController: Sendable {
     }
 }
 
-/// `@MainActor` bridge held as `@ObservationIgnored` on `CaptureCoordinator` so 12.5 Hz Vision
+/// `@MainActor` bridge held as non-observed state on `CaptureCoordinator` so 12.5 Hz Vision
 /// face-center updates drive `VideoPreviewNSView` via `CADisplayLink` without invalidating SwiftUI.
 @MainActor
 final class EnrollmentPreviewFollowDriver {

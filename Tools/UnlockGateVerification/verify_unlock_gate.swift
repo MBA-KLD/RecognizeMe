@@ -30,7 +30,6 @@ import Foundation
 import ImageIO
 import QuartzCore
 import Security
-import Synchronization
 import Vision
 
 // MARK: - Minimal Test Mocks for Password Injector Verification
@@ -5117,7 +5116,7 @@ private struct UnlockGateVerificationRunner {
                 wallClockEpochProvider: { sessionBox.nowEpoch }
             )
             // First 2 control-access reads return transient `postEventAccess: false` before WindowServer settles.
-            let controlReads = Mutex<Int>(0)
+            let controlReads = RecognizeMeMutex<Int>(0)
             let settlingPerms = AgentSystemPermissions(
                 cameraAuthorizationProvider: { .authorized },
                 controlAccessProvider: {

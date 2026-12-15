@@ -19,7 +19,6 @@ import Darwin
 import Foundation
 import os
 @preconcurrency import Security
-import Synchronization
 
 nonisolated struct RecognizeMeIPCEnvelope: Codable, Sendable {
     let command: String
@@ -451,7 +450,7 @@ nonisolated final class RecognizeMeCommandServer: Sendable {
     private let socketURL: URL
     private let acceptQueue = DispatchQueue(label: "ryo.RecognizeMe.ipc.accept", qos: .userInitiated)
     private let clientQueue = DispatchQueue(label: "ryo.RecognizeMe.ipc.client", qos: .userInitiated)
-    private let state = Mutex<ServerState>(ServerState())
+    private let state = RecognizeMeMutex<ServerState>(ServerState())
 
     init(socketURL: URL = RecognizeMeCommandSocket.socketURL()) {
         self.socketURL = socketURL

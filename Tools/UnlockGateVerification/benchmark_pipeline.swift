@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import CoreGraphics
 import Foundation
-import Synchronization
 
 /// Measures production listeners, model loading, 25-crop enrollment, and per-frame authentication
 /// compute using synthetic pixels and temporary stores (zero real camera/Keychain mutations).
@@ -90,7 +89,7 @@ func benchmarkPipeline(appURL: URL) async throws {
 
     // 1. Startup, cold model loads, and cold-after-evict 25-crop enrollment (1 warmup + 9 measured).
     for iteration in 0..<10 {
-        let firstCalibration = Mutex<UInt64?>(nil)
+        let firstCalibration = RecognizeMeMutex<UInt64?>(nil)
         let monitor = LockScreenSessionMonitor(deferInitialQuery: true, sessionLockStateProvider: {
             firstCalibration.withLock { if $0 == nil { $0 = DispatchTime.now().uptimeNanoseconds } }
             return .unlocked

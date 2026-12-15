@@ -16,7 +16,6 @@
 import AppKit
 import Darwin
 import Foundation
-import Synchronization
 
 /// Persisted record of a RecognizeMe-created CGS space so stale spaces can be reclaimed after `SIGKILL`.
 nonisolated struct OwnedSpaceLedgerEntry: Codable, Equatable, Sendable {
@@ -50,7 +49,7 @@ private nonisolated final class EmergencySpaceRegistry: Sendable {
 
     static let shared = EmergencySpaceRegistry()
 
-    private let state = Mutex<RegistryState>(RegistryState())
+    private let state = RecognizeMeMutex<RegistryState>(RegistryState())
 
     func register(spaceID: UInt64, ledgerURL: URL) {
         state.withLock { s in
@@ -111,7 +110,7 @@ private nonisolated final class EmergencySpaceRegistry: Sendable {
 // MARK: - Atomic On-Disk Ledger Store (Process + Advisory Flock Synchronized)
 
 private nonisolated enum LockScreenSpaceLedgerStore {
-    private static let mutex = Mutex<Void>(())
+    private static let mutex = RecognizeMeMutex<Void>(())
 
     static func defaultLedgerURL() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first

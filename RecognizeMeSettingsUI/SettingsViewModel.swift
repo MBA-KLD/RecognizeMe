@@ -17,8 +17,8 @@
 //
 
 import AppKit
+import Combine
 import Foundation
-import Observation
 import os
 
 enum SettingsHostKind: String, Equatable, Sendable {
@@ -33,59 +33,58 @@ enum SettingsConfirmation: Equatable {
 }
 
 @MainActor
-@Observable
-final class SettingsViewModel {
+final class SettingsViewModel: ObservableObject {
     private static let logger = Logger(subsystem: "ryo.RecognizeMe", category: "Settings")
     private static let settingsSaveQueue = DispatchQueue(
         label: "ryo.RecognizeMe.settingsSave",
         qos: .userInitiated
     )
 
-    @ObservationIgnored let hostKind: SettingsHostKind
-    @ObservationIgnored let hostBundle: Bundle
-    @ObservationIgnored private let settingsFileURL: URL
-    @ObservationIgnored private let statusFileURL: URL
-    @ObservationIgnored private let vaultDirectoryURL: URL
-    @ObservationIgnored private let isLiveResident: @MainActor (RecognizeMeAgentStatusSnapshot) -> Bool
-    @ObservationIgnored private let notificationObject: String
+    let hostKind: SettingsHostKind
+    let hostBundle: Bundle
+    private let settingsFileURL: URL
+    private let statusFileURL: URL
+    private let vaultDirectoryURL: URL
+    private let isLiveResident: @MainActor (RecognizeMeAgentStatusSnapshot) -> Bool
+    private let notificationObject: String
 
     // MARK: - Persisted Settings (Shared Hosts Write -> Agent & Peer Host Read)
 
-    var settings: RecognizeMeSettings
+    @Published var settings: RecognizeMeSettings
 
     // MARK: - Live Agent & Vault Status
 
-    private(set) var status: RecognizeMeAgentStatusSnapshot?
-    private(set) var residentControlAccess: LockScreenControlAccess?
-    private(set) var offlineVault: VaultOfflineSummary
-    private(set) var isAgentProcessAlive = false
-    private(set) var enrolledFaces: [EnrolledFaceSlotSnapshot] = []
-    private(set) var dynamicFaces: [EnrolledFaceSlotSnapshot] = []
-    private(set) var antiSpoofModelManifest: AntiSpoofModelManifest?
-    var statusBannerMessage: String? = nil
-    private(set) var lockoutResetMessage: String?
-    private(set) var isResettingLockout = false
-    private(set) var isRetryingVault = false
-    private(set) var isPerformingUninstall: Bool = false
-    private(set) var isRevokingExternalCameraApproval: Bool = false
-    private(set) var isExportingDiagnostics: Bool = false
-    private(set) var isCheckingForUpdates: Bool = false
-    var pendingConfirmation: SettingsConfirmation? = nil
+    @Published private(set) var status: RecognizeMeAgentStatusSnapshot?
+    @Published private(set) var residentControlAccess: LockScreenControlAccess?
+    @Published private(set) var offlineVault: VaultOfflineSummary
+    @Published private(set) var isAgentProcessAlive = false
+    @Published private(set) var enrolledFaces: [EnrolledFaceSlotSnapshot] = []
+    @Published private(set) var dynamicFaces: [EnrolledFaceSlotSnapshot] = []
+    @Published private(set) var antiSpoofModelManifest: AntiSpoofModelManifest?
+    @Published var statusBannerMessage: String? = nil
+    @Published private(set) var lockoutResetMessage: String?
+    @Published private(set) var isResettingLockout = false
+    @Published private(set) var isRetryingVault = false
+    @Published private(set) var isPerformingUninstall: Bool = false
+    @Published private(set) var isRevokingExternalCameraApproval: Bool = false
+    @Published private(set) var isExportingDiagnostics: Bool = false
+    @Published private(set) var isCheckingForUpdates: Bool = false
+    @Published var pendingConfirmation: SettingsConfirmation? = nil
 
-    @ObservationIgnored nonisolated(unsafe) private var statusObserver: NSObjectProtocol?
-    @ObservationIgnored nonisolated(unsafe) private var settingsObserver: NSObjectProtocol?
-    @ObservationIgnored nonisolated(unsafe) private var pollTimer: Timer?
-    @ObservationIgnored private var refreshTask: Task<Void, Never>?
-    @ObservationIgnored private var cameraPermissionTask: Task<Void, Never>?
-    @ObservationIgnored private var followUpTasks: [Task<Void, Never>] = []
-    @ObservationIgnored private var isActive: Bool = false
-    @ObservationIgnored private var isRefreshing: Bool = false
-    @ObservationIgnored private var needsFollowUpRefresh: Bool = false
-    @ObservationIgnored private var pendingSettingsWriteGeneration: UInt64 = 0
-    @ObservationIgnored private var completedSettingsWriteGeneration: UInt64 = 0
-    @ObservationIgnored private var deferredRefreshAfterLocalWrite: Bool = false
-    @ObservationIgnored private var lastManifestAppPath: String? = nil
-    @ObservationIgnored private var updateCheckGeneration: UInt64 = 0
+    nonisolated(unsafe) private var statusObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var settingsObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var pollTimer: Timer?
+    private var refreshTask: Task<Void, Never>?
+    private var cameraPermissionTask: Task<Void, Never>?
+    private var followUpTasks: [Task<Void, Never>] = []
+    private var isActive: Bool = false
+    private var isRefreshing: Bool = false
+    private var needsFollowUpRefresh: Bool = false
+    private var pendingSettingsWriteGeneration: UInt64 = 0
+    private var completedSettingsWriteGeneration: UInt64 = 0
+    private var deferredRefreshAfterLocalWrite: Bool = false
+    private var lastManifestAppPath: String? = nil
+    private var updateCheckGeneration: UInt64 = 0
 
     init(
         hostKind: SettingsHostKind,
@@ -601,7 +600,7 @@ final class SettingsViewModel {
         isCheckingForUpdates = false
     }
 
-    /// Coalesced off-main disk refresh that updates `@Observable` properties only while the host
+    /// Coalesced off-main disk refresh that updates published properties only while the host
     /// is active and values actually changed (preventing SwiftUI layout passes during ViewBridge teardown).
     func refreshNow() {
         guard isActive else { return }

@@ -19,13 +19,12 @@
 
 import CoreML
 import Foundation
-import Synchronization
 
 nonisolated final class RecognitionPipelineRuntime: Sendable {
     /// Each resource has its own lock so the two networks can load in parallel. A failed
     /// construction leaves the slot empty for the next request.
     private final class LazyResource<Value: Sendable>: Sendable {
-        private let value = Mutex<Value?>(nil)
+        private let value = RecognizeMeMutex<Value?>(nil)
 
         func get(_ create: () throws -> Value) rethrows -> Value {
             try value.withLock { slot in
@@ -154,7 +153,7 @@ nonisolated final class RecognitionPipelineRuntime: Sendable {
 /// from transient in-memory face crops once enrollment finishes.
 nonisolated final class LazyRuntimeEnrollmentConsumer: FaceEnrollmentSampleConsumer, Sendable {
     private let runtime: RecognitionPipelineRuntime
-    private let currentTarget: Mutex<FaceEnrollmentTarget>
+    private let currentTarget: RecognizeMeMutex<FaceEnrollmentTarget>
 
     init(
         runtime: RecognitionPipelineRuntime,

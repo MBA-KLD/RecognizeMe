@@ -8,6 +8,7 @@ on:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -184,7 +185,29 @@ jobs:
             "$RECOGNIZEME_PKG_BUILD_DIR/DerivedData/Build/Products/Release/RecognizeMe.app" \
             --ephemeral-key
 
+      - name: Sign, package, and verify Ventura/Intel installer
+        env:
+          RECOGNIZEME_PKG_BUILD_DIR: ${{ runner.temp }}/pkg-build
+          RECOGNIZEME_PKG_OUT_DIR: ${{ runner.temp }}/packages
+        run: |
+          set -euo pipefail
+          PACKAGE_NAME="RecognizeMe-Ventura-Intel.pkg"
+          bash Packaging/build_pkg.sh --stage sign --allow-adhoc
+          bash Packaging/build_pkg.sh --stage package --pkg-name "$PACKAGE_NAME"
+          PACKAGE_PATH="$RECOGNIZEME_PKG_OUT_DIR/$PACKAGE_NAME"
+          bash Packaging/build_pkg.sh --stage verify --pkg "$PACKAGE_PATH"
+          shasum -a 256 "$PACKAGE_PATH" | tee "$PACKAGE_PATH.sha256"
+
+      - name: Upload installable PKG artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: RecognizeMe-Ventura-Intel
+          path: ${{ runner.temp }}/packages/RecognizeMe-Ventura-Intel.pkg*
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+
       - name: Cleanup build workspace
         if: always()
         run: |
-          rm -rf "$RUNNER_TEMP/pkg-build"
+          rm -rf "$RUNNER_TEMP/pkg-build" "$RUNNER_TEMP/packages"

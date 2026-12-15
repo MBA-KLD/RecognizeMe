@@ -40,7 +40,7 @@ xcrun swiftc \
     -enable-upcoming-feature NonisolatedNonsendingByDefault \
     -warnings-as-errors \
     -parse-as-library \
-    -target arm64-apple-macos15.0 \
+    -target arm64-apple-macos13.0 \
     ${SOURCES[@]+"${SOURCES[@]}"} \
     "$@" \
     -o "$BIN"

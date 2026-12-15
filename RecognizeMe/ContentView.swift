@@ -15,7 +15,7 @@ import AppKit
 import SwiftUI
 
 struct ContentView: View {
-    @Bindable var coordinator: CaptureCoordinator
+    @ObservedObject var coordinator: CaptureCoordinator
 
     init(coordinator: CaptureCoordinator) {
         self.coordinator = coordinator

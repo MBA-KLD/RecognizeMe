@@ -16,7 +16,6 @@ import CoreMediaIO
 import CryptoKit
 import Foundation
 import Security
-import Synchronization
 
 // MARK: - Shared Camera Device Selection
 
@@ -418,7 +417,7 @@ nonisolated enum CameraDeviceSelector {
 
     /// Per-process bounded cache for Apple system plug-in code-signature checks (SSV-immutable per boot).
     private static let maxPlugInSignatureCacheEntries = 32
-    private static let plugInSignatureValidityCache = Mutex<[String: Bool]>([:])
+    private static let plugInSignatureValidityCache = RecognizeMeMutex<[String: Bool]>([:])
 
     static func isContinuityCamera(
         deviceType: AVCaptureDevice.DeviceType,

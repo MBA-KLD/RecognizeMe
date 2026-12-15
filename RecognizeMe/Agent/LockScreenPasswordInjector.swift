@@ -30,7 +30,6 @@ import Darwin
 import Foundation
 import QuartzCore
 @preconcurrency import Security
-import Synchronization
 
 // MARK: - Focus Verification & Injection Contracts
 
@@ -216,7 +215,7 @@ nonisolated final class SystemPasswordFocusChecker: PasswordFocusChecking, Senda
     let secondsSinceHardwareKeyDownProvider: @Sendable () -> CFTimeInterval
     let focusedSecureFieldOverrideForTesting: (@Sendable () -> PasswordFocusCheckResult)?
 
-    private let focusCache = Mutex<FocusCache>(FocusCache())
+    private let focusCache = RecognizeMeMutex<FocusCache>(FocusCache())
 
     init(
         requireLockedSession: Bool = true,
@@ -410,7 +409,7 @@ nonisolated final class SystemPasswordFocusChecker: PasswordFocusChecking, Senda
     }
 
     private static let axMessagingTimeoutSeconds: Float = 0.35
-    private static let cachedTrustedLoginWindow = Mutex<VerifiedLoginWindowIdentity?>(nil)
+    private static let cachedTrustedLoginWindow = RecognizeMeMutex<VerifiedLoginWindowIdentity?>(nil)
 
     nonisolated(unsafe) private static let systemWideElement: AXUIElement = {
         let element = AXUIElementCreateSystemWide()
@@ -697,7 +696,7 @@ nonisolated final class LockScreenPasswordInjector: Sendable {
     private let maxReceiptAgeSeconds: TimeInterval
     private let monotonicNowProvider: @Sendable () -> TimeInterval?
 
-    private let consumedReceiptTimestamps = Mutex<[UUID: TimeInterval]>([:])
+    private let consumedReceiptTimestamps = RecognizeMeMutex<[UUID: TimeInterval]>([:])
     private static let injectionQueue = DispatchQueue(
         label: "ryo.RecognizeMe.passwordInjector",
         qos: .userInteractive

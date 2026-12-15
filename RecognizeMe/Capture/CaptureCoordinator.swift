@@ -3,7 +3,7 @@
 //  CaptureCoordinator.swift
 //  RecognizeMe
 //
-//  Central `@Observable @MainActor` UI state machine subscribing strictly to `FaceCaptureEngine`'s
+//  Central `@MainActor` UI state machine subscribing strictly to `FaceCaptureEngine`'s
 //  `FaceCaptureEvent` stream (zero direct camera / Vision / pose-angle / debounce logic here):
 //    - Page 1 Tutorial (`.welcome` / `.howToSetUp`) — zero camera startup!
 //    - Notch Black Panel expand/retract (`NotchPanelController`)
@@ -18,62 +18,60 @@
 import AppKit
 import AVFoundation
 import Foundation
-import Observation
+import Combine
 import SwiftUI
-import Synchronization
 
-@Observable
 @MainActor
-final class CaptureCoordinator {
+final class CaptureCoordinator: ObservableObject {
 
     // MARK: - Observable UI State
 
-    var step: EnrollmentFlowStep
-    var phase: CapturePhase = .initializing
-    var ringStage: RingStage = .initial
-    var fillState: RingFillState = .empty
-    var activeFeedback: CaptureFeedback? = nil
-    var currentInstruction: CaptureInstruction? = nil
-    var showCheckmark: Bool = false
+    @Published var step: EnrollmentFlowStep
+    @Published var phase: CapturePhase = .initializing
+    @Published var ringStage: RingStage = .initial
+    @Published var fillState: RingFillState = .empty
+    @Published var activeFeedback: CaptureFeedback? = nil
+    @Published var currentInstruction: CaptureInstruction? = nil
+    @Published var showCheckmark: Bool = false
 
-    var isNotchExpanded: Bool = false
-    var isNotchContentVisible: Bool = false
-    var isCancellingCapture: Bool = false
-    var previewLayer: AVCaptureVideoPreviewLayer? = nil
-    var hasLiveCameraFrame: Bool = false
-    var notchMetrics: NotchPanelMetrics = .resolve(for: nil)
-    var externalCameraIdentity: CameraDeviceIdentity? = nil
+    @Published var isNotchExpanded: Bool = false
+    @Published var isNotchContentVisible: Bool = false
+    @Published var isCancellingCapture: Bool = false
+    @Published var previewLayer: AVCaptureVideoPreviewLayer? = nil
+    @Published var hasLiveCameraFrame: Bool = false
+    @Published var notchMetrics: NotchPanelMetrics = .resolve(for: nil)
+    @Published var externalCameraIdentity: CameraDeviceIdentity? = nil
 
-    var language: AppLocaleOverride? = nil
+    @Published var language: AppLocaleOverride? = nil
     /// Target face slot for the current/upcoming enrollment session (Primary or Alternate, new or in-place replace).
-    var enrollmentTarget: FaceEnrollmentTarget = .newPrimary
+    @Published var enrollmentTarget: FaceEnrollmentTarget = .newPrimary
     /// Template UUID registered by the most recent completed enrollment (used by "Set Up Again" to replace in-place).
-    private(set) var lastEnrolledUserID: UUID? = nil
+    @Published private(set) var lastEnrolledUserID: UUID? = nil
 
     // MARK: - Private Services & Tasks
 
-    @ObservationIgnored let pipelineRuntime: RecognitionPipelineRuntime
-    @ObservationIgnored let externalCameraApprovalStore: ExternalCameraApprovalStore
-    @ObservationIgnored let notchController = NotchPanelController()
-    @ObservationIgnored let previewFollowDriver = EnrollmentPreviewFollowDriver()
-    @ObservationIgnored private let soundPlayer = SoundEffectPlayer()
-    @ObservationIgnored private var captureEngine: FaceCaptureEngine?
-    @ObservationIgnored private let lazyRuntimeConsumer: LazyRuntimeEnrollmentConsumer?
-    @ObservationIgnored private let sampleConsumer: (any FaceEnrollmentSampleConsumer)?
-    @ObservationIgnored private(set) weak var hostAppWindow: NSWindow?
+    let pipelineRuntime: RecognitionPipelineRuntime
+    let externalCameraApprovalStore: ExternalCameraApprovalStore
+    let notchController = NotchPanelController()
+    let previewFollowDriver = EnrollmentPreviewFollowDriver()
+    private let soundPlayer = SoundEffectPlayer()
+    private var captureEngine: FaceCaptureEngine?
+    private let lazyRuntimeConsumer: LazyRuntimeEnrollmentConsumer?
+    private let sampleConsumer: (any FaceEnrollmentSampleConsumer)?
+    private(set) weak var hostAppWindow: NSWindow?
     /// Direct in-process status refresh callback wired by `RecognizeMeAppDelegate` (avoids self-IPC round-trips).
-    @ObservationIgnored var onStatusRefreshNeeded: (@MainActor () -> Void)?
+    var onStatusRefreshNeeded: (@MainActor () -> Void)?
 
-    @ObservationIgnored var activeRunID = UUID()
-    @ObservationIgnored var lifecycleTask: Task<Void, Never>?
-    @ObservationIgnored private var keyDownMonitor: Any?
-    @ObservationIgnored private var globalKeyDownMonitor: Any?
-    @ObservationIgnored private var systemInterruptObservers: [NSObjectProtocol] = []
-    @ObservationIgnored private var distributedInterruptObservers: [NSObjectProtocol] = []
-    @ObservationIgnored private var savingStartedAt: CFAbsoluteTime?
-    @ObservationIgnored private var isNotchPresented: Bool = false
-    @ObservationIgnored private let externalCameraConfirmationBox = ExternalCameraConfirmationBox()
-    @ObservationIgnored private(set) var externalCameraConsentFlow = ExternalCameraConsentFlow()
+    var activeRunID = UUID()
+    var lifecycleTask: Task<Void, Never>?
+    private var keyDownMonitor: Any?
+    private var globalKeyDownMonitor: Any?
+    private var systemInterruptObservers: [NSObjectProtocol] = []
+    private var distributedInterruptObservers: [NSObjectProtocol] = []
+    private var savingStartedAt: CFAbsoluteTime?
+    private var isNotchPresented: Bool = false
+    private let externalCameraConfirmationBox = ExternalCameraConfirmationBox()
+    private(set) var externalCameraConsentFlow = ExternalCameraConsentFlow()
 
     // MARK: - Init
 
@@ -850,7 +848,7 @@ final class CaptureCoordinator {
 }
 
 private nonisolated final class ExternalCameraConfirmationBox: Sendable {
-    private let continuation = Mutex<CheckedContinuation<Bool, Never>?>(nil)
+    private let continuation = RecognizeMeMutex<CheckedContinuation<Bool, Never>?>(nil)
 
     var hasPending: Bool {
         continuation.withLock { $0 != nil }

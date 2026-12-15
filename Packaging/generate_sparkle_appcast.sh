@@ -15,7 +15,7 @@
 #     --short-version <CFBundleShortVersionString> \
 #     --output <path-to-appcast.xml> \
 #     [--channel stable|beta] \
-#     [--min-os 15.0] \
+#     [--min-os 13.0] \
 #     [--release-notes-url <https://github.com/.../releases/tag/vX.Y.Z>] \
 #     [--release-notes-markdown <path-to-md-file>] \
 #     [--previous-appcast <path-to-previous-appcast.xml>] \
@@ -36,7 +36,7 @@ DOWNLOAD_URL=""
 BUILD_VERSION=""
 SHORT_VERSION=""
 CHANNEL="stable"
-MIN_OS="15.0"
+MIN_OS="13.0"
 RELEASE_NOTES_URL=""
 RELEASE_NOTES_MD=""
 PREVIOUS_APPCAST=""

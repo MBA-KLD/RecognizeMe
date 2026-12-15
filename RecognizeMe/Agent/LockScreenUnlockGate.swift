@@ -19,7 +19,6 @@ import CoreVideo
 import Foundation
 import ImageIO
 import QuartzCore
-import Synchronization
 import Vision
 
 // MARK: - Centralized Unlock Gate Constants
@@ -627,7 +626,7 @@ nonisolated final class VisionLockScreenFacePresenceDetector: LockScreenFacePres
 
     private let minConfidence: Double
     private let minFacePixelDimension: Double
-    private let state: Mutex<DetectorState>
+    private let state: RecognizeMeMutex<DetectorState>
 
     init(
         minConfidence: Double = LockScreenUnlockGateDefaults.observationMinFaceConfidence,

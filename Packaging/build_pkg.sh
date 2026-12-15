@@ -540,7 +540,7 @@ compute_reference_icon_hashes() {
               --enable-on-demand-resources NO \
               --development-region en \
               --target-device mac \
-              --minimum-deployment-target "${APP_MIN_OS:-15.0}" \
+              --minimum-deployment-target "${APP_MIN_OS:-13.0}" \
               --platform macosx \
               --compile "$ref_dir/stable" \
               --output-partial-info-plist "$ref_dir/stable.plist" \
@@ -557,7 +557,7 @@ compute_reference_icon_hashes() {
               --enable-on-demand-resources NO \
               --development-region en \
               --target-device mac \
-              --minimum-deployment-target "${APP_MIN_OS:-15.0}" \
+              --minimum-deployment-target "${APP_MIN_OS:-13.0}" \
               --platform macosx \
               --compile "$ref_dir/beta" \
               --output-partial-info-plist "$ref_dir/beta.plist" \
@@ -753,11 +753,10 @@ stage_build() {
     fi
 
     echo "==> [1/6] Building Release RecognizeMe.app, RecognizeMe.prefPane, & RecognizeMe Settings.app (channel $CHANNEL, icon $EXPECTED_APP_ICON_NAME, version ${RESOLVED_VERSION:-project-default}, build $BUILD_NUM, source: $VERSION_SOURCE)..."
-    # RecognizeMe embeds Sparkle.xcframework (arm64 + x86_64; no arm64e slice), while both
-    # settings hosts link only Apple system frameworks and retain arm64 + arm64e pointer authentication.
-    run_xcodebuild RecognizeMe "arm64"
-    run_xcodebuild RecognizeMeSettings "arm64 arm64e"
-    run_xcodebuild RecognizeMeSettingsApp "arm64 arm64e"
+    # Keep every packaged host universal so the app and both settings surfaces run on Intel and Apple Silicon.
+    run_xcodebuild RecognizeMe "arm64 x86_64"
+    run_xcodebuild RecognizeMeSettings "arm64 x86_64"
+    run_xcodebuild RecognizeMeSettingsApp "arm64 x86_64"
 
     echo "==> [2/6] Verifying 3-way version parity, minimum OS, compiled localizations, & required bundle Info.plist keys..."
     verify_bundle_metadata "$APP_SRC" "$PREFPANE_SRC" "$SETTINGS_APP_SRC" 1
@@ -1263,8 +1262,8 @@ stage_verify() {
 
     local settings_app_archs settings_app_entitlements_xml
     settings_app_archs="$(lipo -archs "$expanded_settings_app/Contents/MacOS/RecognizeMe Settings")"
-    if [[ " $settings_app_archs " != *" arm64 "* ]] || [[ " $settings_app_archs " != *" arm64e "* ]]; then
-        echo "ERROR: RecognizeMe Settings.app must contain both arm64 and arm64e slices (got: $settings_app_archs)" >&2
+    if [[ " $settings_app_archs " != *" arm64 "* ]] || [[ " $settings_app_archs " != *" x86_64 "* ]]; then
+        echo "ERROR: RecognizeMe Settings.app must contain both arm64 and x86_64 slices (got: $settings_app_archs)" >&2
         exit 1
     fi
     settings_app_entitlements_xml="$(codesign -d --entitlements :- "$expanded_settings_app" 2>/dev/null || true)"

@@ -36,7 +36,7 @@ nonisolated struct DeterministicAlcoveTrajectoryFrame: Equatable, Sendable {
 
 /// Combined view for deterministic offscreen verification renders.
 struct LockScreenIslandCompositeView: View {
-    @Bindable var model: LockScreenIslandViewModel
+    @ObservedObject var model: LockScreenIslandViewModel
 
     var body: some View {
         let panelSize = model.metrics.panelWindowFrame.size

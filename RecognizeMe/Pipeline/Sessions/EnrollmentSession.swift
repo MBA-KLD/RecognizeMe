@@ -15,7 +15,6 @@
 
 import CoreGraphics
 import Foundation
-import Synchronization
 
 /// Enrollment completion metadata.
 nonisolated struct EnrollmentInfo: Equatable, Sendable {
@@ -58,7 +57,7 @@ nonisolated final class EnrollmentSession: FaceEnrollmentSampleConsumer, Sendabl
     /// Minimum center-vs-crop self-similarity sanity gate during enrollment (rejects mixed-person batches).
     private let minIntraBatchConsistency: Float
 
-    private let state = Mutex<SessionState>(SessionState())
+    private let state = RecognizeMeMutex<SessionState>(SessionState())
 
     init(
         provider: any FacePrintModelProvider,

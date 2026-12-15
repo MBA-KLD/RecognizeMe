@@ -19,7 +19,6 @@ import CoreGraphics
 import Darwin
 import Foundation
 import OSLog
-import Synchronization
 
 // MARK: - Diagnostic Snapshot Schema (Strictly Non-Secret)
 
@@ -360,7 +359,7 @@ nonisolated enum RecognizeMeDiagnosticExporter {
             antiSpoofModelVersion: antiSpoofManifest?.displayVersionString,
             macOSVersion: ProcessInfo.processInfo.operatingSystemVersionString,
             hardwareModel: readSysctlString("hw.model"),
-            architecture: readSysctlString("hw.machine") ?? "arm64",
+            architecture: readSysctlString("hw.machine") ?? "unknown",
             uptimeSeconds: Int(ProcessInfo.processInfo.systemUptime.rounded()),
             displays: options.displaysSnapshot,
             cameras: cameras,
@@ -599,7 +598,7 @@ nonisolated enum RecognizeMeDiagnosticExporter {
         try proc.run()
 
         let readerHandle = pipe.fileHandleForReading
-        let stateBox = Mutex<(data: Data, trimmed: Bool)>((Data(), false))
+        let stateBox = RecognizeMeMutex<(data: Data, trimmed: Bool)>((Data(), false))
         let highWaterMark = max(maxOutputBytes, 16 * 1024) + 64 * 1024
         let readGroup = DispatchGroup()
         readGroup.enter()

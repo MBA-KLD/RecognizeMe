@@ -77,6 +77,7 @@ bash "$ROOT/Tools/SharedTestSupport/compile_suite.sh" "$BIN" none \
     -F "$COMPILE_FW_DIR" \
     -framework Sparkle \
     -Xlinker -rpath -Xlinker "$FW_DIR" \
+    "$ROOT/RecognizeMeShared/RecognizeMeMutex.swift" \
     "$ROOT/RecognizeMeShared/SharedUtilities.swift" \
     "$ROOT/RecognizeMeShared/Localization.swift" \
     "$ROOT/RecognizeMeShared/RecognizeMeCommandIPC.swift" \

@@ -633,7 +633,7 @@ struct CaptureCheckmarkView: View {
                 applyVisibility(true, animated: true)
             }
         }
-        .onChange(of: shouldShow) { _, newValue in
+        .onChange(of: shouldShow) { newValue in
             if newValue {
                 isMounted = true
                 // Yield one runloop turn so SwiftUI commits the initial (0, blur 10, opacity 0)

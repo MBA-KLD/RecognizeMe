@@ -20,7 +20,6 @@ import AppKit
 import CoreGraphics
 import Foundation
 import notify
-import Synchronization
 
 nonisolated struct CGSessionLockState: Equatable, Sendable {
     /// Raw `CGSSessionScreenIsLocked` boolean from WindowServer.
@@ -373,7 +372,7 @@ final class LockScreenSessionMonitor {
         ).isLocked
     }
 
-    nonisolated private static let cachedNotifyTokens = Mutex<[String: Int32]>([:])
+    nonisolated private static let cachedNotifyTokens = RecognizeMeMutex<[String: Int32]>([:])
 
     /// Reads a Darwin `notifyd` boolean state key published by `loginwindow`'s `SessionAgentNotificationCenter`,
     /// reusing a long-lived shared-memory registration token per key to avoid Mach IPC churn during lock polling.

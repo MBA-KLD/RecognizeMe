@@ -22,6 +22,7 @@
 //
 
 import CoreGraphics
+import Combine
 import SwiftUI
 
 // MARK: - Presentation State & Container Morphology
@@ -59,48 +60,47 @@ nonisolated enum LockScreenContainerMorphState: String, Equatable, Hashable, Sen
 
 /// Observable presentation model driving both primary & companion panels in frame-exact lockstep.
 @MainActor
-@Observable
-final class LockScreenIslandViewModel {
-    var state: LockScreenIslandState = .hidden
-    var metrics: LockScreenIslandMetrics = .referenceNotchedMacBook
+final class LockScreenIslandViewModel: ObservableObject {
+    @Published var state: LockScreenIslandState = .hidden
+    @Published var metrics: LockScreenIslandMetrics = .referenceNotchedMacBook
 
     /// Current target container state (`collapsed`, `lockPill`, or `expanded`).
-    var containerMorphState: LockScreenContainerMorphState = .collapsed
+    @Published var containerMorphState: LockScreenContainerMorphState = .collapsed
 
     // MARK: - Frame-Exact Live Geometry & Two-Level Opacity (Driven by `LockScreenAnimationEngine`)
 
     /// Live rendered silhouette dimensions (single-driven by `LockScreenAnimationEngine`; zero SwiftUI double-animation).
-    var liveBodyWidth: CGFloat = 179.0
-    var liveBodyHeight: CGFloat = 32.0
-    var liveTopShoulderRadius: CGFloat = 5.0
-    var liveBottomCornerRadius: CGFloat = 10.0
+    @Published var liveBodyWidth: CGFloat = 179.0
+    @Published var liveBodyHeight: CGFloat = 32.0
+    @Published var liveTopShoulderRadius: CGFloat = 5.0
+    @Published var liveBottomCornerRadius: CGFloat = 10.0
 
     /// Instantaneous LockPanel visibility flag (+60/+25 ms lock, +199 ms unlock).
-    var lockPanelVisible: Bool = false
+    @Published var lockPanelVisible: Bool = false
 
     /// Lock + biometric glyph layer mount state (mounts on lock geometry start; removed without fading at settle + 266 ms).
-    var glyphLayerMounted: Bool = false
+    @Published var glyphLayerMounted: Bool = false
     /// Direct parent opacity (~600 ms fade-in on lock; stays 1.0 on unlock).
-    var glyphDirectParentOpacity: Double = 0.0
+    @Published var glyphDirectParentOpacity: Double = 0.0
     /// 2nd ancestor opacity (~500 ms fade-in on lock; fades out starting +25 ms after unlock geometry onset).
-    var glyphSecondAncestorOpacity: Double = 0.0
+    @Published var glyphSecondAncestorOpacity: Double = 0.0
 
     /// `true` once macOS has unlocked and the island is opening its padlock & retracting into the Notch.
-    var isUnlocking: Bool = false
+    @Published var isUnlocking: Bool = false
 
     /// Incremented each time a right-wing biometric failure shake should fire.
-    var shakeNonce: UInt64 = 0
+    @Published var shakeNonce: UInt64 = 0
     /// Selected glyph style (`0...9`; defaults to `style = 0` -> `speed0` + 4-stop color band).
-    var glyphStyle: LAUIGlyphStyle = .recognizeMeDefault
+    @Published var glyphStyle: LAUIGlyphStyle = .recognizeMeDefault
     /// Optional subtle diagnostic tag (e.g., `"SPACE=400"`, `nil` in production).
-    var diagnosticBadgeText: String? = nil
-    var vaultUnavailable = false
+    @Published var diagnosticBadgeText: String? = nil
+    @Published var vaultUnavailable = false
     #if RECOGNIZEME_ISLAND_DRIVER
-    var reduceBlurOverride: Bool? = nil
-    var deterministicTime: TimeInterval? = nil
-    var deterministicAnimator: LAUIDualRingAnimator? = nil
-    var deterministicFrame: LockScreenAnimationFrame? = nil
-    var deterministicTrajectory: DeterministicAlcoveTrajectoryFrame? = nil
+    @Published var reduceBlurOverride: Bool? = nil
+    @Published var deterministicTime: TimeInterval? = nil
+    @Published var deterministicAnimator: LAUIDualRingAnimator? = nil
+    @Published var deterministicFrame: LockScreenAnimationFrame? = nil
+    @Published var deterministicTrajectory: DeterministicAlcoveTrajectoryFrame? = nil
     #endif
 
     // MARK: - Derived Properties
@@ -262,7 +262,7 @@ final class LockScreenIslandViewModel {
 // MARK: - Primary Panel View (Backdrop Silhouette @ `CGShieldingWindowLevel()`)
 
 struct LockScreenIslandBackdropView: View {
-    @Bindable var model: LockScreenIslandViewModel
+    @ObservedObject var model: LockScreenIslandViewModel
 
     var body: some View {
         let m = model.metrics
@@ -304,7 +304,7 @@ struct LockScreenIslandBackdropView: View {
 // MARK: - Companion Panel View (Foreground Glyphs @ `CGShieldingWindowLevel() + 1`)
 
 struct LockScreenIslandForegroundView: View {
-    @Bindable var model: LockScreenIslandViewModel
+    @ObservedObject var model: LockScreenIslandViewModel
 
     var body: some View {
         let m = model.metrics
@@ -434,13 +434,20 @@ struct AlcoveLockSymbolView: View {
     var animated: Bool = true
     var glyphBounds: CGSize = CGSize(width: 10.0, height: 14.0)
 
-    var body: some View {
+    private var lockImage: some View {
         Image(systemName: isUnlocked ? "lock.open.fill" : "lock.fill")
             .font(.system(size: glyphBounds.height, weight: .medium))
             .imageScale(.medium)
             .symbolRenderingMode(.monochrome)
             .foregroundStyle(Color.white)
             .frame(minWidth: glyphBounds.width, minHeight: glyphBounds.height, alignment: .center)
-            .contentTransition(animated ? .symbolEffect(.replace.upUp.byLayer) : .identity)
+    }
+
+    var body: some View {
+        if #available(macOS 14, *) {
+            lockImage.contentTransition(animated ? .symbolEffect(.replace.upUp.byLayer) : .identity)
+        } else {
+            lockImage
+        }
     }
 }

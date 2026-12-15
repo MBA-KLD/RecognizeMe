@@ -14,6 +14,7 @@
 //
 
 import AppKit
+import Combine
 import OpenDirectory
 import SwiftUI
 
@@ -55,10 +56,9 @@ enum SetupWindowStage: Equatable {
 }
 
 @MainActor
-@Observable
-final class SetupWindowState {
-    var stage: SetupWindowStage = .permissions
-    var sessionNonce: UInt64 = 0
+final class SetupWindowState: ObservableObject {
+    @Published var stage: SetupWindowStage = .permissions
+    @Published var sessionNonce: UInt64 = 0
 }
 
 // MARK: - Offline Local macOS Login Password Verifier (OpenDirectory)
@@ -107,9 +107,9 @@ nonisolated enum LocalLoginPasswordVerifier {
 // MARK: - Root Single-Window Container
 
 struct FirstLaunchSetupWindowView: View {
-    @Bindable var setupState: SetupWindowState
-    @Bindable var agent: LockScreenUnlockAgent
-    @Bindable var coordinator: CaptureCoordinator
+    @ObservedObject var setupState: SetupWindowState
+    @ObservedObject var agent: LockScreenUnlockAgent
+    @ObservedObject var coordinator: CaptureCoordinator
 
     let onPreferredWindowSizeChange: (NSSize, Bool) -> Void
     let onShakeWindow: () -> Void
@@ -130,6 +130,7 @@ struct FirstLaunchSetupWindowView: View {
             case .permissions:
                 FirstLaunchPermissionsView(
                     agent: agent,
+                    permissions: agent.permissions,
                     windowWidth: SetupWindowStage.permissions.contentWidth,
                     onMeasuredContentSize: { targetSize in
                         onPreferredWindowSizeChange(targetSize, true)
@@ -190,10 +191,10 @@ struct FirstLaunchSetupWindowView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(stageBackgroundColor.ignoresSafeArea())
-        .onChange(of: setupState.stage) { _, newStage in
+        .onChange(of: setupState.stage) { newStage in
             onPreferredWindowSizeChange(newStage.defaultContentSize, true)
         }
-        .onChange(of: coordinator.step) { _, newStep in
+        .onChange(of: coordinator.step) { newStep in
             if case .completed = newStep {
                 Task { await agent.refreshReadinessState() }
             }
@@ -221,7 +222,8 @@ struct FirstLaunchSetupWindowView: View {
 // MARK: - Step 1: Native macOS Permissions Setup (`Form(.grouped)`)
 
 private struct FirstLaunchPermissionsView: View {
-    @Bindable var agent: LockScreenUnlockAgent
+    @ObservedObject var agent: LockScreenUnlockAgent
+    @ObservedObject var permissions: AgentSystemPermissions
     let windowWidth: CGFloat
     let onMeasuredContentSize: (NSSize) -> Void
     let onContinue: () -> Void
@@ -338,9 +340,7 @@ private struct FirstLaunchPermissionsView: View {
             .formStyle(.grouped)
             .scrollDisabled(true)
             .scrollContentBackground(.hidden)
-            .onScrollGeometryChange(for: CGFloat.self) { geo in
-                geo.contentSize.height
-            } action: { _, newHeight in
+            .onScrollContentHeightChange { newHeight in
                 let clamped = max(120, ceil(newHeight))
                 if abs(clamped - measuredFormHeight) >= 1 {
                     measuredFormHeight = clamped
@@ -373,9 +373,8 @@ private struct FirstLaunchPermissionsView: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(width: windowWidth)
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            ceil(proxy.size.height)
-        } action: { _, totalHeight in
+        .onGeometrySizeChange { size in
+            let totalHeight = ceil(size.height)
             guard totalHeight >= 300 else { return }
             onMeasuredContentSize(NSSize(width: windowWidth, height: totalHeight))
         }
@@ -407,7 +406,7 @@ private struct FirstLaunchPermissionsView: View {
                 checkAutoAdvanceIfAppropriate()
             }
         }
-        .onChange(of: agent.permissions.cameraState) { _, newState in
+        .onChange(of: agent.permissions.cameraState) { newState in
             if newState != .denied {
                 didCopyCameraResetCommand = false
                 copyFeedbackTask?.cancel()
@@ -598,7 +597,7 @@ private struct FirstLaunchPermissionsView: View {
 // MARK: - Step 2 / Standalone: Native macOS Password Sheet
 
 private struct NativePasscodePromptView: View {
-    @Bindable var agent: LockScreenUnlockAgent
+    @ObservedObject var agent: LockScreenUnlockAgent
     let standalone: Bool
     let windowWidth: CGFloat
     let onMeasuredContentSize: (NSSize) -> Void
@@ -659,7 +658,7 @@ private struct NativePasscodePromptView: View {
                     )
                     .focused($focusedField, equals: .primary)
                     .disabled(isVerifying)
-                    .onChange(of: passcodeDraft) { _, _ in
+                    .onChange(of: passcodeDraft) { _ in
                         if requiresUnverifiedConfirmation {
                             passcodeConfirmDraft = ""
                             errorMessage = nil
@@ -702,9 +701,7 @@ private struct NativePasscodePromptView: View {
             .formStyle(.grouped)
             .scrollDisabled(true)
             .scrollContentBackground(.hidden)
-            .onScrollGeometryChange(for: CGFloat.self) { geo in
-                geo.contentSize.height
-            } action: { _, newHeight in
+            .onScrollContentHeightChange { newHeight in
                 let clamped = max(108, ceil(newHeight))
                 if abs(clamped - measuredFormHeight) >= 1 {
                     measuredFormHeight = clamped
@@ -747,9 +744,8 @@ private struct NativePasscodePromptView: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(width: windowWidth)
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            ceil(proxy.size.height)
-        } action: { _, totalHeight in
+        .onGeometrySizeChange { size in
+            let totalHeight = ceil(size.height)
             guard totalHeight >= 280 else { return }
             onMeasuredContentSize(NSSize(width: windowWidth, height: totalHeight))
         }

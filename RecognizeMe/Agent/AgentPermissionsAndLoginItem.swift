@@ -12,9 +12,9 @@
 import AppKit
 import ApplicationServices
 import AVFoundation
+import Combine
 import Foundation
 import LocalAuthentication
-import Observation
 import Security
 import ServiceManagement
 
@@ -63,20 +63,19 @@ nonisolated enum AgentLoginItemState: String, Codable, Equatable, Sendable {
 }
 
 @MainActor
-@Observable
-final class AgentSystemPermissions {
-    private(set) var cameraState: AgentCameraAuthorizationState = .notDetermined
-    private(set) var controlAccess = LockScreenControlAccess(
+final class AgentSystemPermissions: ObservableObject {
+    @Published private(set) var cameraState: AgentCameraAuthorizationState = .notDetermined
+    @Published private(set) var controlAccess = LockScreenControlAccess(
         scope: .undetermined, accessibilityTrusted: false, lockScreenTargetTrusted: nil, postEventAccess: nil
     )
-    private(set) var loginItemState: AgentLoginItemState = .notRegistered
-    private(set) var isRequestingCameraAccess: Bool = false
+    @Published private(set) var loginItemState: AgentLoginItemState = .notRegistered
+    @Published private(set) var isRequestingCameraAccess: Bool = false
 
-    @ObservationIgnored private let cameraAuthorizationProvider: @Sendable () -> AgentCameraAuthorizationState
-    @ObservationIgnored private let controlAccessProvider: @Sendable () -> LockScreenControlAccess
-    @ObservationIgnored private let loginItemStateProvider: @Sendable () -> AgentLoginItemState
-    @ObservationIgnored private var activeCameraRequestTask: Task<Bool, Never>?
-    @ObservationIgnored private var activeLoginItemRefreshTask: Task<AgentLoginItemState, Never>?
+    private let cameraAuthorizationProvider: @Sendable () -> AgentCameraAuthorizationState
+    private let controlAccessProvider: @Sendable () -> LockScreenControlAccess
+    private let loginItemStateProvider: @Sendable () -> AgentLoginItemState
+    private var activeCameraRequestTask: Task<Bool, Never>?
+    private var activeLoginItemRefreshTask: Task<AgentLoginItemState, Never>?
 
     init(
         cameraAuthorizationProvider: @escaping @Sendable () -> AgentCameraAuthorizationState = {

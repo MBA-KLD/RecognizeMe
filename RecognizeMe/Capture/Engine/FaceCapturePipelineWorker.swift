@@ -13,7 +13,6 @@ import CoreMedia
 import CoreVideo
 import Foundation
 import os
-import Synchronization
 import Vision
 
 /// Runs strictly on `videoQueue` (explicitly `nonisolated` because target uses `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`).
@@ -32,7 +31,7 @@ nonisolated final class FaceCapturePipelineWorker: NSObject, AVCaptureVideoDataO
     private let onEvent: @Sendable (FaceCaptureEvent) -> Void
     private let onRequiredBucketsCompleted: @Sendable (EnrollmentSampleBatch) -> Void
 
-    private let invalidatedState = Mutex<Bool>(false)
+    private let invalidatedState = RecognizeMeMutex<Bool>(false)
     private var didNotifyFirstFrame = false
     private var hasRecognizedQualifiedFace = false
     private var lastProcessedTime: CFAbsoluteTime = 0

@@ -12,7 +12,6 @@ import Accelerate
 import CoreGraphics
 import CoreML
 import Foundation
-import Synchronization
 
 /// Single-channel 8-bit grayscale square image (`[1, 1, side, side]`) aligned for FacePrint inference.
 nonisolated struct GrayscaleFaceCrop: Sendable {
@@ -274,7 +273,7 @@ nonisolated final class GrayscaleCoreMLModelRunner: @unchecked Sendable {
     let inputSideLength: Int
     private let inputFeatureName: String
     private let inputDataType: MLMultiArrayDataType
-    private let buffers: Mutex<InferenceBuffers>
+    private let buffers: RecognizeMeMutex<InferenceBuffers>
 
     static func loadModel(at url: URL, computeUnits: MLComputeUnits) throws -> MLModel {
         let config = MLModelConfiguration()
