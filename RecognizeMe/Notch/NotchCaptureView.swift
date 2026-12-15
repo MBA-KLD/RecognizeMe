@@ -227,15 +227,6 @@ struct VideoPreviewHostView: NSViewRepresentable {
     }
 }
 
-@MainActor
-private final class PreviewFollowDisplayLinkProxy: NSObject {
-    weak var owner: VideoPreviewNSView?
-
-    @objc func handleDisplayLinkTick(_ link: CADisplayLink) {
-        owner?.handleDisplayLinkTick()
-    }
-}
-
 final class VideoPreviewNSView: NSView {
     private weak var hostedLayer: AVCaptureVideoPreviewLayer?
     private weak var followDriver: EnrollmentPreviewFollowDriver?
@@ -245,8 +236,7 @@ final class VideoPreviewNSView: NSView {
     private var isCurrentlyBlurred: Bool = false
     private let blurTargetRadius: Double = 13.0
 
-    nonisolated(unsafe) private var displayLink: CADisplayLink?
-    private var displayLinkProxy: PreviewFollowDisplayLinkProxy?
+    nonisolated(unsafe) private var previewFollowTimer: Timer?
     nonisolated(unsafe) private var accessibilityObserver: NSObjectProtocol?
     private var lastAppliedBoundsSize: CGSize = .zero
     private var lastAppliedAffineTransform: CGAffineTransform? = nil
@@ -266,7 +256,7 @@ final class VideoPreviewNSView: NSView {
     }
 
     deinit {
-        displayLink?.invalidate()
+        previewFollowTimer?.invalidate()
         if let obs = accessibilityObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(obs)
         }
@@ -394,23 +384,21 @@ final class VideoPreviewNSView: NSView {
     }
 
     private func startDisplayLinkIfNeeded() {
-        guard displayLink == nil, window != nil else { return }
+        guard previewFollowTimer == nil, window != nil else { return }
         followDriver?.markDisplayLinkStarted(at: CACurrentMediaTime())
-        let proxy = PreviewFollowDisplayLinkProxy()
-        proxy.owner = self
-        let link = self.displayLink(
-            target: proxy,
-            selector: #selector(PreviewFollowDisplayLinkProxy.handleDisplayLinkTick(_:))
-        )
-        link.add(to: .main, forMode: .common)
-        self.displayLinkProxy = proxy
-        self.displayLink = link
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleDisplayLinkTick()
+            }
+        }
+        timer.tolerance = 0.001
+        RunLoop.main.add(timer, forMode: .common)
+        previewFollowTimer = timer
     }
 
     private func stopDisplayLink() {
-        displayLink?.invalidate()
-        displayLink = nil
-        displayLinkProxy = nil
+        previewFollowTimer?.invalidate()
+        previewFollowTimer = nil
     }
 
     fileprivate func handleDisplayLinkTick() {

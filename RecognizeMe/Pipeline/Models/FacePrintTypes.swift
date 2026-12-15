@@ -305,7 +305,7 @@ nonisolated final class GrayscaleCoreMLModelRunner: @unchecked Sendable {
         let provider = try MLDictionaryFeatureProvider(dictionary: [
             inputFeatureName: MLFeatureValue(multiArray: arr),
         ])
-        self.buffers = Mutex(InferenceBuffers(inputArray: arr, featureProvider: provider))
+        self.buffers = RecognizeMeMutex(InferenceBuffers(inputArray: arr, featureProvider: provider))
     }
 
     func predict(grayscalePixels: [UInt8]) throws -> MLFeatureProvider {

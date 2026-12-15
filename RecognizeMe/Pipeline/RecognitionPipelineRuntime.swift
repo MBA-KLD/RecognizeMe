@@ -43,7 +43,7 @@ nonisolated final class RecognitionPipelineRuntime: Sendable {
     }
 
     let adjudicator: UnlockAdjudicator
-    private let cache = Mutex(Cache())
+    private let cache = RecognizeMeMutex(Cache())
     private let bundle: Bundle
     private let computeUnits: MLComputeUnits
     private let antiSpoofAuditLogURL: URL
@@ -160,7 +160,7 @@ nonisolated final class LazyRuntimeEnrollmentConsumer: FaceEnrollmentSampleConsu
         initialTarget: FaceEnrollmentTarget = .newPrimary
     ) {
         self.runtime = runtime
-        self.currentTarget = Mutex(initialTarget)
+        self.currentTarget = RecognizeMeMutex(initialTarget)
     }
 
     func setTarget(_ target: FaceEnrollmentTarget) {

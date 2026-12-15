@@ -311,7 +311,7 @@ private func testT5ControllerDelegateAuditing(tempDir: URL) throws {
         }
     }
     let auditURL = tempDir.appendingPathComponent("update-audit-t5.jsonl")
-    let isLocked = Mutex(true)
+    let isLocked = RecognizeMeMutex(true)
     var mirroredEvents: [(String, String)] = []
 
     let suiteName = "ryo.RecognizeMe.sparkleVerify.\(UUID().uuidString)"

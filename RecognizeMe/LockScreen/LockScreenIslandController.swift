@@ -52,20 +52,6 @@ nonisolated struct LockScreenIslandConfiguration: Equatable, Sendable {
     var manageEdgeLightDisplayBrightness: Bool = false
 }
 
-/// Helper target bridging `CADisplayLink` `@objc` selector callbacks into `@MainActor LockScreenIslandController`.
-@MainActor
-private final class DisplayLinkProxy: NSObject {
-    weak var owner: LockScreenIslandController?
-
-    @objc func handleDisplayLinkTick(_ link: CADisplayLink) {
-        guard let owner else {
-            link.invalidate()
-            return
-        }
-        owner.handleDisplayLinkTick()
-    }
-}
-
 @MainActor
 final class LockScreenIslandController {
     let configuration: LockScreenIslandConfiguration
@@ -90,8 +76,6 @@ final class LockScreenIslandController {
     private var allowUnlockSoundOnCurrentDismiss: Bool = true
 
     // Frame-synchronized display-link driver (automatically stops when settled -> 0% CPU, zero micro-motion).
-    private var displayLink: CADisplayLink?
-    private var displayLinkProxy: DisplayLinkProxy?
     private var fallbackFrameTimer: Timer?
     private var lastShadowGeometryWidth: CGFloat = -1
     private var lastShadowGeometryHeight: CGFloat = -1
@@ -796,31 +780,18 @@ final class LockScreenIslandController {
     }
 
     private func startFrameClockIfNeeded() {
-        guard displayLink == nil && fallbackFrameTimer == nil else { return }
-
-        if let screen = LockScreenIslandMetrics.preferredTargetScreen() {
-            let proxy = DisplayLinkProxy()
-            proxy.owner = self
-            let link = screen.displayLink(target: proxy, selector: #selector(DisplayLinkProxy.handleDisplayLinkTick(_:)))
-            link.add(to: .main, forMode: .common)
-            self.displayLinkProxy = proxy
-            self.displayLink = link
-        } else {
-            let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.handleDisplayLinkTick()
-                }
+        guard fallbackFrameTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleDisplayLinkTick()
             }
-            timer.tolerance = 0.001
-            RunLoop.main.add(timer, forMode: .common)
-            self.fallbackFrameTimer = timer
         }
+        timer.tolerance = 0.001
+        RunLoop.main.add(timer, forMode: .common)
+        fallbackFrameTimer = timer
     }
 
     private func stopFrameClock() {
-        displayLink?.invalidate()
-        displayLink = nil
-        displayLinkProxy = nil
         fallbackFrameTimer?.invalidate()
         fallbackFrameTimer = nil
     }

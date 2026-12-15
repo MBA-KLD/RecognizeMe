@@ -165,15 +165,6 @@ struct BiometricGlyphCAStageView: NSViewRepresentable, Equatable {
     }
 }
 
-@MainActor
-private final class GlyphDisplayLinkProxy: NSObject {
-    weak var owner: BiometricGlyphStageNSView?
-
-    @objc func handleDisplayLinkTick(_ link: CADisplayLink) {
-        owner?.tickLiveFrame()
-    }
-}
-
 final class BiometricGlyphStageNSView: NSView {
     /// Single-slot prewarmed stage pool eliminating cold `.ca` CAML disk parse & Metal/CIContext init
     /// on the first lock-screen glyph mount (Report 67 §12: cold/warm consistency within ±20 ms).
@@ -311,8 +302,7 @@ final class BiometricGlyphStageNSView: NSView {
     private var lastRenderedIsCoplanar: Bool = false
     private var lastRenderedR0Visible: Bool = false
 
-    nonisolated(unsafe) private var displayLink: CADisplayLink?
-    private var displayLinkProxy: GlyphDisplayLinkProxy?
+    private var liveFrameTimer: Timer?
     nonisolated(unsafe) private var carouselHoldWakeTimer: Timer?
     private var lastTickMediaTime: CFTimeInterval = 0
     private var carouselElapsedSeconds: TimeInterval = 0
@@ -361,7 +351,7 @@ final class BiometricGlyphStageNSView: NSView {
     }
 
     deinit {
-        displayLink?.invalidate()
+        liveFrameTimer?.invalidate()
         carouselHoldWakeTimer?.invalidate()
         if let obs = accessibilityObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(obs)
@@ -1133,29 +1123,29 @@ final class BiometricGlyphStageNSView: NSView {
     private func startLiveTimer() {
         carouselHoldWakeTimer?.invalidate()
         carouselHoldWakeTimer = nil
-        guard displayLink == nil else { return }
+        guard liveFrameTimer == nil else { return }
         lastTickMediaTime = CACurrentMediaTime()
-        let proxy = GlyphDisplayLinkProxy()
-        proxy.owner = self
-        let link = self.displayLink(target: proxy, selector: #selector(GlyphDisplayLinkProxy.handleDisplayLinkTick(_:)))
-        link.add(to: .main, forMode: .common)
-        self.displayLinkProxy = proxy
-        self.displayLink = link
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.tickLiveFrame()
+            }
+        }
+        timer.tolerance = 0.001
+        RunLoop.main.add(timer, forMode: .common)
+        liveFrameTimer = timer
     }
 
     private func stopLiveTimer() {
-        displayLink?.invalidate()
-        displayLink = nil
-        displayLinkProxy = nil
+        liveFrameTimer?.invalidate()
+        liveFrameTimer = nil
         carouselHoldWakeTimer?.invalidate()
         carouselHoldWakeTimer = nil
     }
 
     /// Pauses the display link during static 2.0 s carousel holds and wakes right before the next 0.75 s crossfade.
     private func sleepCarouselUntilNextTransition(delaySeconds: TimeInterval) {
-        displayLink?.invalidate()
-        displayLink = nil
-        displayLinkProxy = nil
+        liveFrameTimer?.invalidate()
+        liveFrameTimer = nil
         carouselHoldWakeTimer?.invalidate()
         let clampedDelay = max(0.016, delaySeconds)
         let wake = Timer(timeInterval: clampedDelay, repeats: false) { [weak self] _ in

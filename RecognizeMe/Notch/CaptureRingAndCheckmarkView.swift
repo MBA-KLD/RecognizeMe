@@ -437,7 +437,11 @@ nonisolated struct UnifiedRingGlassShape: Shape {
                 combined = stroked
                 hasAny = true
             } else if requiresUnion {
-                combined = combined.union(stroked)
+                if #available(macOS 14, *) {
+                    combined = combined.union(stroked)
+                } else {
+                    combined.addPath(stroked)
+                }
             } else {
                 combined.addPath(stroked)
             }

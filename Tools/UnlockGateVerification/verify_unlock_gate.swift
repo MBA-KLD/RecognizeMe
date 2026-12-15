@@ -4257,7 +4257,7 @@ private struct UnlockGateVerificationRunner {
         let logURL = dir.appendingPathComponent("events.jsonl")
         let backend = InMemoryKeychainBackend()
         let store = KeychainLockoutStateStore(backend: backend)
-        let migration = Mutex(KeychainLegacyMigrationOutcome.failed(failedItemCount: 1))
+        let migration = RecognizeMeMutex(KeychainLegacyMigrationOutcome.failed(failedItemCount: 1))
         var passwordConfirmation: @MainActor () async -> Bool = { true }
         func makeAgent(timeout: TimeInterval) -> LockScreenUnlockAgent {
             let adjudicator = UnlockAdjudicator(

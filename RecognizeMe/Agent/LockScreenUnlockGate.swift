@@ -637,7 +637,7 @@ nonisolated final class VisionLockScreenFacePresenceDetector: LockScreenFacePres
         self.minFacePixelDimension = max(0.0, minFacePixelDimension)
         let req = VNDetectFaceRectanglesRequest()
         req.revision = VNDetectFaceRectanglesRequestRevision3
-        self.state = Mutex(
+        self.state = RecognizeMeMutex(
             DetectorState(
                 rectRequest: req,
                 hysteresis: FaceProximityHysteresis(preset: unlockDistancePreset)
