@@ -352,6 +352,85 @@ private func testS1bSessionMonitorNonImmediateGracePeriod() throws {
     print("[PASS] S1b: LockScreenSessionMonitor non-immediate password grace-period & wake-boundary filtering verified.")
 }
 
+@MainActor
+private func testS1cSessionMonitorFastUserSwitchingOffConsoleIsolation() throws {
+    // 1. Exhaustive pure truth table: `isOnConsole == false` MUST ALWAYS evaluate to `.offConsole`
+    //    (never `.locked`), even when `rawScreenIsLocked == true` AND global `notifyd` reports
+    //    `confirmedLockUIShowing == true` from another logged-in macOS profile!
+    let t0: TimeInterval = 1_750_000_000.0
+    for rawLocked in [false, true] {
+        for confirmed in [false, true] {
+            for deadline: TimeInterval? in [nil, t0 - 10.0, t0 + 300.0] {
+                let state = CGSessionLockState(
+                    rawScreenIsLocked: rawLocked,
+                    screenLockedTimeEpoch: deadline,
+                    isOnConsole: false
+                )
+                let eval = LockScreenSessionMonitor.evaluateSessionLock(
+                    state: state,
+                    nowEpoch: t0,
+                    confirmedLockUIShowing: { confirmed }
+                )
+                try check(eval == .offConsole && !eval.isLocked && !eval.isOnConsole,
+                          "Off-console state must always evaluate to .offConsole (rawLocked=\(rawLocked), confirmed=\(confirmed))")
+            }
+        }
+    }
+
+    // 2. Stateful Fast User Switching lifecycle:
+    //    Profile 1 desktop -> switch to Profile 2 (off-console + CGSSessionScreenIsLocked=true) ->
+    //    cross-profile DNC/wake noise ignored -> switch back to Profile 1's Lock Screen -> active lock!
+    let box = MutableSessionLockBox()
+    box.nowEpoch = t0
+    box.state = .unlocked
+    box.uiConfirmed = false
+    let monitor = LockScreenSessionMonitor(
+        lockDebounce: 0.01,
+        unlockDebounce: 0.01,
+        sessionLockStateProvider: { box.state },
+        lockUIShowingProvider: { box.uiConfirmed },
+        confirmedLockUIShowingProvider: { box.uiConfirmed },
+        screenSaverRunningProvider: { box.screenSaver },
+        wallClockEpochProvider: { box.nowEpoch }
+    )
+    var snapshots: [LockScreenSessionSnapshot] = []
+    monitor.onChange = { snapshots.append($0) }
+    monitor.start()
+    defer { monitor.stop() }
+
+    let wsnc = NSWorkspace.shared.notificationCenter
+    let dnc = DistributedNotificationCenter.default()
+
+    // Switch away to Profile 2: WindowServer sets `isOnConsole = false` and `rawScreenIsLocked = true`.
+    box.state = CGSessionLockState(rawScreenIsLocked: true, screenLockedTimeEpoch: floor(t0), isOnConsole: false)
+    box.uiConfirmed = true // Simulate Profile 2's loginwindow setting global notifyd UI flag
+    wsnc.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+    dnc.postNotificationName(Notification.Name("com.apple.screenIsLocked"), object: nil, userInfo: nil, deliverImmediately: true)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+
+    try check(!monitor.snapshot.isOnConsole, "Monitor must mark snapshot off-console on sessionDidResignActive")
+    try check(!monitor.snapshot.isSessionLocked && !monitor.snapshot.shouldPresentLockIsland,
+              "Off-console profile must never present lock island while another profile owns console")
+
+    // Cross-profile noise while off-console must remain completely suppressed.
+    dnc.postNotificationName(Notification.Name("com.apple.screenLockUIIsShown"), object: nil, userInfo: nil, deliverImmediately: true)
+    dnc.postNotificationName(Notification.Name("com.apple.screensaver.didstart"), object: nil, userInfo: nil, deliverImmediately: true)
+    wsnc.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+    try check(!monitor.snapshot.isOnConsole && !monitor.snapshot.shouldPresentLockIsland,
+              "Off-console profile must ignore lock/screensaver/wake events while another profile is active")
+
+    // Switch back from Profile 2 onto Profile 1's Lock Screen -> MUST immediately transition to locked on-console!
+    box.state = CGSessionLockState(rawScreenIsLocked: true, screenLockedTimeEpoch: floor(t0), isOnConsole: true)
+    box.uiConfirmed = true
+    wsnc.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    try check(monitor.snapshot.isOnConsole && monitor.snapshot.isSessionLocked && monitor.snapshot.shouldPresentLockIsland,
+              "Switching back to Profile 1's Lock Screen must immediately activate on-console lock snapshot")
+
+    print("[PASS] S1c: LockScreenSessionMonitor Fast User Switching off-console isolation & switch-back activation verified.")
+}
+
 private nonisolated func testS2SecureFileIOAndMemoryScrubbing(tempRoot: URL) throws {
     // 1. Pre-create a directory with loose `0755` permissions and verify `ensurePrivateDirectory` tightens it to `0700`.
     let looseDir = tempRoot.appendingPathComponent("loose_dir", isDirectory: true)
@@ -2583,6 +2662,7 @@ struct VerifyCoreSecurityMain {
             let xcstringsPath = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : nil
             try testS1SessionMonitorSpoofResistance()
             try testS1bSessionMonitorNonImmediateGracePeriod()
+            try testS1cSessionMonitorFastUserSwitchingOffConsoleIsolation()
             try testS2SecureFileIOAndMemoryScrubbing(tempRoot: tempRoot)
             try testS3CameraSelectorAlignment()
             try await testS3EnrollmentCameraSelectionFlow()

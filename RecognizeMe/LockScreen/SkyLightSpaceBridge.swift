@@ -138,6 +138,17 @@ nonisolated final class SkyLightSpaceBridge: @unchecked Sendable {
         return spaceID
     }
 
+    /// Ensures an existing custom space is marked shown/visible in WindowServer (idempotent across console switches).
+    func showSpace(_ spaceID: UInt64) {
+        guard spaceID != 0,
+              let cid = mainConnectionID(),
+              let fnShowSpaces else {
+            return
+        }
+        let array = [NSNumber(value: spaceID)] as CFArray
+        fnShowSpaces(cid, array)
+    }
+
     /// Hides and destroys a space created via `CGSSpaceCreate`.
     @discardableResult
     func hideAndDestroySpace(_ spaceID: UInt64) -> Bool {

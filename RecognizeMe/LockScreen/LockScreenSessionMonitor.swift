@@ -29,14 +29,34 @@ nonisolated struct CGSessionLockState: Equatable, Sendable {
     /// Equals `floor(now)` for immediate/manual locks (or 0 s delay) and `floor(now) + delay`
     /// for non-immediate delayed locks (including `floor(now) + INT_MAX` when set to Never).
     let screenLockedTimeEpoch: TimeInterval?
+    /// Whether this GUI login session currently owns the active physical console (`kCGSessionOnConsoleKey`).
+    /// `false` while another macOS user profile is active via Fast User Switching.
+    let isOnConsole: Bool
 
-    static let unlocked = CGSessionLockState(rawScreenIsLocked: false, screenLockedTimeEpoch: nil)
+    init(
+        rawScreenIsLocked: Bool,
+        screenLockedTimeEpoch: TimeInterval?,
+        isOnConsole: Bool = true
+    ) {
+        self.rawScreenIsLocked = rawScreenIsLocked
+        self.screenLockedTimeEpoch = screenLockedTimeEpoch
+        self.isOnConsole = isOnConsole
+    }
+
+    static let unlocked = CGSessionLockState(rawScreenIsLocked: false, screenLockedTimeEpoch: nil, isOnConsole: true)
+    static let offConsole = CGSessionLockState(rawScreenIsLocked: true, screenLockedTimeEpoch: nil, isOnConsole: false)
 }
 
 nonisolated enum CGSessionLockEvaluation: Equatable, Sendable {
+    case offConsole
     case unlocked
     case grace(until: TimeInterval)
     case locked(uiConfirmed: Bool)
+
+    var isOnConsole: Bool {
+        if case .offConsole = self { return false }
+        return true
+    }
 
     var isLocked: Bool {
         if case .locked = self { return true }
@@ -55,9 +75,22 @@ nonisolated struct LockScreenSessionSnapshot: Equatable, Sendable {
     let isSessionLocked: Bool
     let isLockUIShown: Bool
     let isScreenSaverActive: Bool
+    let isOnConsole: Bool
+
+    init(
+        isSessionLocked: Bool,
+        isLockUIShown: Bool,
+        isScreenSaverActive: Bool,
+        isOnConsole: Bool = true
+    ) {
+        self.isSessionLocked = isSessionLocked
+        self.isLockUIShown = isLockUIShown
+        self.isScreenSaverActive = isScreenSaverActive
+        self.isOnConsole = isOnConsole
+    }
 
     var shouldPresentLockIsland: Bool {
-        isSessionLocked || isLockUIShown
+        isOnConsole && (isSessionLocked || isLockUIShown)
     }
 }
 
@@ -90,6 +123,7 @@ final class LockScreenSessionMonitor {
     nonisolated(unsafe) private var notifyPushTokens: [Int32] = []
     nonisolated(unsafe) private var debounceWorkItem: DispatchWorkItem?
     nonisolated(unsafe) private var followUpRecalibrateWorkItem: DispatchWorkItem?
+    nonisolated(unsafe) private var consoleSettleRecalibrateWorkItem: DispatchWorkItem?
     nonisolated(unsafe) private var graceExpiryWorkItem: DispatchWorkItem?
     nonisolated(unsafe) private var calibrationTimer: Timer?
     private var isLockedTimerRunning = false
@@ -107,6 +141,8 @@ final class LockScreenSessionMonitor {
     private static let lockedCalibrationTolerance: TimeInterval = 0.05
     /// Single bounded retry when a notification arrives slightly ahead of WindowServer state propagation.
     private static let postNotificationRecalibrateDelay: TimeInterval = 0.06
+    /// Secondary settle retry after Fast User Switching console notifications.
+    private static let consoleSettleRecalibrateDelay: TimeInterval = 0.22
     /// Safety ceiling waiting for `screenLockUIIsShowing` to clear after `CGSSessionScreenIsLocked == false`.
     private static let maxPostUnlockShieldWaitSeconds: TimeInterval = 1.5
     /// `-[LWScreenLock setCGScreenLocked]` truncates `gettimeofday().tv_usec` before adding
@@ -159,9 +195,11 @@ final class LockScreenSessionMonitor {
 
         let initialLocked: Bool
         let initialUIShown: Bool
+        let initialOnConsole: Bool
         if deferInitialQuery {
             initialLocked = false
             initialUIShown = false
+            initialOnConsole = true
         } else {
             let evaluation = Self.evaluateSessionLock(
                 state: resolvedStateProvider(),
@@ -169,19 +207,22 @@ final class LockScreenSessionMonitor {
                 confirmedLockUIShowing: resolvedConfirmedUIProvider
             )
             self.pendingGraceLockTimeEpoch = evaluation.graceLockTimeEpoch
+            initialOnConsole = evaluation.isOnConsole
             initialLocked = evaluation.isLocked
             initialUIShown = initialLocked ? (evaluation.isLockUIConfirmed || resolvedLockUIProvider()) : false
         }
         self.snapshot = LockScreenSessionSnapshot(
             isSessionLocked: initialLocked,
             isLockUIShown: initialUIShown,
-            isScreenSaverActive: false
+            isScreenSaverActive: false,
+            isOnConsole: initialOnConsole
         )
     }
 
     deinit {
         debounceWorkItem?.cancel()
         followUpRecalibrateWorkItem?.cancel()
+        consoleSettleRecalibrateWorkItem?.cancel()
         graceExpiryWorkItem?.cancel()
         calibrationTimer?.invalidate()
         for token in notifyPushTokens {
@@ -197,21 +238,32 @@ final class LockScreenSessionMonitor {
         }
     }
 
-    /// Reads the raw WindowServer lock flag and scheduled lock epoch from `CGSessionCopyCurrentDictionary()`.
+    nonisolated private static func parseBool(_ raw: Any?) -> Bool? {
+        if let boolVal = raw as? Bool {
+            return boolVal
+        }
+        if let numVal = raw as? NSNumber {
+            return numVal.boolValue
+        }
+        return nil
+    }
+
+    /// Reads the raw WindowServer lock flag, scheduled lock epoch, and active console ownership
+    /// (`kCGSessionOnConsoleKey` + `kCGSessionLoginDoneKey`) from `CGSessionCopyCurrentDictionary()`.
     nonisolated static func queryCGSessionLockState() -> CGSessionLockState {
         guard let dict = CGSessionCopyCurrentDictionary() as? [String: Any] else {
-            return .unlocked
+            return CGSessionLockState(rawScreenIsLocked: false, screenLockedTimeEpoch: nil, isOnConsole: false)
         }
-        let rawLocked: Bool
-        if let boolVal = dict["CGSSessionScreenIsLocked"] as? Bool {
-            rawLocked = boolVal
-        } else if let numVal = dict["CGSSessionScreenIsLocked"] as? NSNumber {
-            rawLocked = numVal.boolValue
-        } else {
-            rawLocked = false
-        }
+        let onConsole = parseBool(dict[kCGSessionOnConsoleKey as String]) ?? true
+        let loginDone = parseBool(dict[kCGSessionLoginDoneKey as String]) ?? true
+        let effectiveOnConsole = onConsole && loginDone
+        let rawLocked = parseBool(dict["CGSSessionScreenIsLocked"]) ?? false
         guard rawLocked else {
-            return .unlocked
+            return CGSessionLockState(
+                rawScreenIsLocked: false,
+                screenLockedTimeEpoch: nil,
+                isOnConsole: effectiveOnConsole
+            )
         }
         let lockedTimeEpoch: TimeInterval?
         if let numVal = dict["CGSSessionScreenLockedTime"] as? NSNumber {
@@ -225,18 +277,25 @@ final class LockScreenSessionMonitor {
         } else {
             lockedTimeEpoch = nil
         }
-        return CGSessionLockState(rawScreenIsLocked: true, screenLockedTimeEpoch: lockedTimeEpoch)
+        return CGSessionLockState(
+            rawScreenIsLocked: true,
+            screenLockedTimeEpoch: lockedTimeEpoch,
+            isOnConsole: effectiveOnConsole
+        )
     }
 
-    /// Pure single-source-of-truth evaluation distinguishing a genuinely locked session from macOS's
-    /// non-immediate password grace period (`CGSSessionScreenIsLocked == true` while
-    /// `CGSSessionScreenLockedTime > now` and `loginwindow` has not raised the Lock UI).
+    /// Pure single-source-of-truth evaluation distinguishing an off-console session, a genuinely locked
+    /// foreground session, and macOS's non-immediate password grace period (`CGSSessionScreenIsLocked == true`
+    /// while `CGSSessionScreenLockedTime > now` and `loginwindow` has not raised the Lock UI).
     nonisolated static func evaluateSessionLock(
         state: CGSessionLockState,
         nowEpoch: TimeInterval,
         confirmedLockUIShowing: () -> Bool,
         graceBoundarySlackSeconds: TimeInterval = 0.0
     ) -> CGSessionLockEvaluation {
+        guard state.isOnConsole else {
+            return .offConsole
+        }
         guard state.rawScreenIsLocked else {
             return .unlocked
         }
@@ -267,15 +326,43 @@ final class LockScreenSessionMonitor {
         ).isLocked
     }
 
+    /// Returns `true` strictly when this GUI login session currently owns the active physical console.
+    nonisolated static func queryCGSessionIsOnConsole() -> Bool {
+        queryCGSessionLockState().isOnConsole
+    }
+
     /// Ground-truth calibration query from the WindowServer session dictionary.
-    /// Returns `false` during macOS's non-immediate password grace period (when display sleep or
-    /// screensaver has begun, `CGSSessionScreenLockedTime` is still in the future, and Lock UI is down).
+    /// Returns `false` when off-console or during macOS's non-immediate password grace period (when
+    /// display sleep or screensaver has begun, `CGSSessionScreenLockedTime` is still in the future,
+    /// and Lock UI is down).
     nonisolated static func queryCGSessionIsLocked() -> Bool {
         evaluateSessionLock(
             state: queryCGSessionLockState(),
             nowEpoch: Date().timeIntervalSince1970,
             confirmedLockUIShowing: { queryConfirmedLockUIIsShowing() }
         ).isLocked
+    }
+
+    /// Returns `true` whenever interactive desktop UI / background updates must be deferred:
+    /// either another macOS profile currently owns the console, or this profile's screen is locked.
+    nonisolated static func queryCGSessionIsLockedOrOffConsole() -> Bool {
+        let state = queryCGSessionLockState()
+        if !state.isOnConsole {
+            return true
+        }
+        return evaluateSessionLock(
+            state: state,
+            nowEpoch: Date().timeIntervalSince1970,
+            confirmedLockUIShowing: { queryConfirmedLockUIIsShowing() }
+        ).isLocked
+    }
+
+    var rawSessionLockState: CGSessionLockState {
+        sessionLockStateProvider()
+    }
+
+    var isCurrentlyOnConsole: Bool {
+        sessionLockStateProvider().isOnConsole
     }
 
     /// Startup recovery can run before notification observers have been installed.
@@ -416,6 +503,17 @@ final class LockScreenSessionMonitor {
             }
         }
 
+        // Observe WindowServer Fast User Switching console ownership changes directly.
+        var consoleToken: Int32 = 0
+        let consoleStatus = notify_register_dispatch(kCGNotifyGUIConsoleSessionChanged, &consoleToken, .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleConsoleSessionTransition(isWake: false)
+            }
+        }
+        if consoleStatus == NOTIFY_STATUS_OK {
+            notifyPushTokens.append(consoleToken)
+        }
+
         let wsnc = NSWorkspace.shared.notificationCenter
         let sleepNames: [Notification.Name] = [
             NSWorkspace.screensDidSleepNotification,
@@ -433,10 +531,34 @@ final class LockScreenSessionMonitor {
             workspaceObservers.append(token)
         }
 
+        let resignToken = wsnc.addObserver(
+            forName: NSWorkspace.sessionDidResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.cancelGraceExpiryTimer()
+                self.handleConsoleSessionTransition(isWake: false)
+            }
+        }
+        workspaceObservers.append(resignToken)
+
+        let becomeActiveToken = wsnc.addObserver(
+            forName: NSWorkspace.sessionDidBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.handleConsoleSessionTransition(isWake: true)
+            }
+        }
+        workspaceObservers.append(becomeActiveToken)
+
         let wakeNames: [Notification.Name] = [
             NSWorkspace.screensDidWakeNotification,
             NSWorkspace.didWakeNotification,
-            NSWorkspace.sessionDidBecomeActiveNotification,
         ]
         for name in wakeNames {
             let token = wsnc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -468,6 +590,8 @@ final class LockScreenSessionMonitor {
         debounceWorkItem = nil
         followUpRecalibrateWorkItem?.cancel()
         followUpRecalibrateWorkItem = nil
+        consoleSettleRecalibrateWorkItem?.cancel()
+        consoleSettleRecalibrateWorkItem = nil
         clearPendingGraceState()
         calibrationTimer?.invalidate()
         calibrationTimer = nil
@@ -604,6 +728,15 @@ final class LockScreenSessionMonitor {
         uiShownOverride: Bool? = nil,
         candidateScreenSaver: Bool
     ) -> LockScreenSessionSnapshot {
+        guard evaluation.isOnConsole else {
+            sessionUnlockedSinceMediaTime = nil
+            return LockScreenSessionSnapshot(
+                isSessionLocked: false,
+                isLockUIShown: false,
+                isScreenSaverActive: false,
+                isOnConsole: false
+            )
+        }
         let locked = evaluation.isLocked
         let uiShown: Bool
         if !locked {
@@ -623,8 +756,41 @@ final class LockScreenSessionMonitor {
         return LockScreenSessionSnapshot(
             isSessionLocked: locked,
             isLockUIShown: uiShown,
-            isScreenSaverActive: saverActive
+            isScreenSaverActive: saverActive,
+            isOnConsole: true
         )
+    }
+
+    private func handleConsoleSessionTransition(isWake: Bool) {
+        debounceWorkItem?.cancel()
+        debounceWorkItem = nil
+        followUpRecalibrateWorkItem?.cancel()
+        followUpRecalibrateWorkItem = nil
+        consoleSettleRecalibrateWorkItem?.cancel()
+        consoleSettleRecalibrateWorkItem = nil
+
+        if isWake {
+            recalibrateForWake()
+        } else {
+            recalibrateNow()
+            updateCalibrationTimerCadence(isLocked: snapshot.shouldPresentLockIsland)
+        }
+
+        scheduleFollowUpRecalibration()
+
+        let settleWork = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.consoleSettleRecalibrateWorkItem = nil
+                if isWake {
+                    self.recalibrateForWake()
+                } else {
+                    self.recalibrateNow()
+                }
+            }
+        }
+        consoleSettleRecalibrateWorkItem = settleWork
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.consoleSettleRecalibrateDelay, execute: settleWork)
     }
 
     private func recalibrateNow(fromWake: Bool) {
@@ -637,7 +803,7 @@ final class LockScreenSessionMonitor {
     }
 
     private func updateCalibrationTimerCadence(isLocked: Bool) {
-        let shouldRunTimer = isMonitoring && isLocked && !isDisplayAsleep
+        let shouldRunTimer = isMonitoring && snapshot.isOnConsole && isLocked && !isDisplayAsleep
         guard shouldRunTimer != isLockedTimerRunning else { return }
         isLockedTimerRunning = shouldRunTimer
         calibrationTimer?.invalidate()
@@ -683,9 +849,11 @@ final class LockScreenSessionMonitor {
                 )
                 self.commitIfChanged(finalSnapshot)
 
-                let needsFollowUp = (isLockingEvent && !finalSnapshot.isSessionLocked && (evaluation.graceLockTimeEpoch == nil || uiShown == true))
+                let needsFollowUp = finalSnapshot.isOnConsole && (
+                    (isLockingEvent && !finalSnapshot.isSessionLocked && (evaluation.graceLockTimeEpoch == nil || uiShown == true))
                     || (lockedOverride == false && finalSnapshot.isSessionLocked)
                     || (finalSnapshot.isSessionLocked && uiShown != nil && finalSnapshot.isLockUIShown != uiShown)
+                )
                 if needsFollowUp {
                     self.scheduleFollowUpRecalibration()
                 }

@@ -195,6 +195,21 @@ final class LockScreenIslandController {
         isStarted = false
     }
 
+    /// Re-validates the CGS lock-screen space, panel attachment, and notch metrics when this GUI session
+    /// regains physical console ownership after Fast User Switching.
+    func refreshForConsoleActivation() {
+        guard isStarted else { return }
+        if configuration.attachToCGSSpace {
+            lastSpaceAudit = spaceManager.prepareSpace()
+            panelController.reattachOffscreenPanelsToSpaceIfNeeded()
+        }
+        if let updated = LockScreenIslandMetrics.resolveValidated(for: nil) {
+            viewModel.metrics = updated
+            panelController.updateMetrics(updated)
+            edgeLightController.updateMetrics(updated)
+        }
+    }
+
     /// Eagerly builds panels, warms SwiftUI + SF Symbol lock glyphs + `touch_ID_animation.ca`, and preloads audio
     /// while strictly invisible (`alphaValue = 0`, ordered out). Guarantees cold and warm lock timings match within ±20 ms.
     func prewarmSubsystems() {
@@ -345,7 +360,7 @@ final class LockScreenIslandController {
                 return ready
             }
         }
-        return nil
+        return LockScreenIslandMetrics.resolveValidated(for: nil, allowCachedNotchFallback: true)
     }
 
     private func scheduleValidatedMetricsRetry(

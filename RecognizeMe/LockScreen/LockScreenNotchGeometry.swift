@@ -95,6 +95,8 @@ nonisolated struct LockScreenIslandMetrics: Equatable, Sendable {
     /// flash a placeholder floating pill on frame 1.
     @MainActor
     private static var knownNotchedDisplayIDs: Set<CGDirectDisplayID> = []
+    @MainActor
+    private static var lastValidatedNotchGeometryByDisplayID: [CGDirectDisplayID: (notchWidth: CGFloat, notchHeight: CGFloat, centerOffsetRatio: CGFloat)] = [:]
 
     /// Selects the target display for the lock-screen island without depending on `NSScreen.main`.
     @MainActor
@@ -135,7 +137,10 @@ nonisolated struct LockScreenIslandMetrics: Equatable, Sendable {
     /// Strict lock-screen geometry resolver: returns `nil` whenever display / notch geometry is
     /// unavailable or mid-transition so callers defer presentation rather than showing a drifting placeholder frame.
     @MainActor
-    static func resolveValidated(for screen: NSScreen? = nil) -> LockScreenIslandMetrics? {
+    static func resolveValidated(
+        for screen: NSScreen? = nil,
+        allowCachedNotchFallback: Bool = false
+    ) -> LockScreenIslandMetrics? {
         guard let target = preferredTargetScreen(explicit: screen) else {
             return nil
         }
@@ -158,10 +163,15 @@ nonisolated struct LockScreenIslandMetrics: Equatable, Sendable {
             guard notchW >= 60.0, notchW <= frame.width * 0.5 else {
                 return nil
             }
+            let anchorCenterX = (left.maxX + right.minX) * 0.5
             if let did {
                 knownNotchedDisplayIDs.insert(did)
+                lastValidatedNotchGeometryByDisplayID[did] = (
+                    notchWidth: notchW,
+                    notchHeight: safeTop,
+                    centerOffsetRatio: (anchorCenterX - frame.minX) / frame.width
+                )
             }
-            let anchorCenterX = (left.maxX + right.minX) * 0.5
             return makePhysicalNotchMetrics(
                 screenFrame: frame,
                 backingScaleFactor: scale,
@@ -171,9 +181,22 @@ nonisolated struct LockScreenIslandMetrics: Equatable, Sendable {
             )
         }
 
-        // Known built-in notched display momentarily reporting `safeAreaInsets.top == 0` during display wake/lock:
-        // treat as unsettled rather than falling back to a drifting floating pill.
+        // Known built-in notched display momentarily reporting `safeAreaInsets.top == 0` during display wake/lock
+        // or Fast User Switching handover: wait for live insets first, and only fall back to the exact cached
+        // physical notch geometry for this display ID if the caller's wait budget has expired.
         if let did, knownNotchedDisplayIDs.contains(did) {
+            if allowCachedNotchFallback,
+               let cached = lastValidatedNotchGeometryByDisplayID[did],
+               cached.notchWidth >= 60.0,
+               cached.notchWidth <= frame.width * 0.5 {
+                return makePhysicalNotchMetrics(
+                    screenFrame: frame,
+                    backingScaleFactor: scale,
+                    notchWidth: cached.notchWidth,
+                    notchHeight: cached.notchHeight,
+                    anchorCenterX: frame.minX + frame.width * cached.centerOffsetRatio
+                )
+            }
             return nil
         }
 

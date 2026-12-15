@@ -72,10 +72,26 @@ final class AgentSystemPermissions {
     private(set) var loginItemState: AgentLoginItemState = .notRegistered
     private(set) var isRequestingCameraAccess: Bool = false
 
+    @ObservationIgnored private let cameraAuthorizationProvider: @Sendable () -> AgentCameraAuthorizationState
+    @ObservationIgnored private let controlAccessProvider: @Sendable () -> LockScreenControlAccess
+    @ObservationIgnored private let loginItemStateProvider: @Sendable () -> AgentLoginItemState
     @ObservationIgnored private var activeCameraRequestTask: Task<Bool, Never>?
     @ObservationIgnored private var activeLoginItemRefreshTask: Task<AgentLoginItemState, Never>?
 
-    init() {
+    init(
+        cameraAuthorizationProvider: @escaping @Sendable () -> AgentCameraAuthorizationState = {
+            AgentSystemPermissions.currentCameraAuthorization()
+        },
+        controlAccessProvider: @escaping @Sendable () -> LockScreenControlAccess = {
+            AgentSystemPermissions.currentControlAccess()
+        },
+        loginItemStateProvider: @escaping @Sendable () -> AgentLoginItemState = {
+            AgentSystemPermissions.currentLoginItemState()
+        }
+    ) {
+        self.cameraAuthorizationProvider = cameraAuthorizationProvider
+        self.controlAccessProvider = controlAccessProvider
+        self.loginItemStateProvider = loginItemStateProvider
         refresh()
     }
 
@@ -83,8 +99,9 @@ final class AgentSystemPermissions {
         if let existing = activeLoginItemRefreshTask {
             return await existing.value
         }
+        let provider = loginItemStateProvider
         let task = Task.detached(priority: .utility) {
-            AgentSystemPermissions.currentLoginItemState()
+            provider()
         }
         activeLoginItemRefreshTask = task
         let result = await task.value
@@ -95,7 +112,7 @@ final class AgentSystemPermissions {
     }
 
     func refresh() {
-        cameraState = Self.currentCameraAuthorization()
+        _ = refreshCameraAuthorization()
         refreshControlAccess()
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -106,14 +123,21 @@ final class AgentSystemPermissions {
 
     func refreshAsync() async {
         let loginState = await fetchLoginItemStateCoalesced()
-        cameraState = Self.currentCameraAuthorization()
+        _ = refreshCameraAuthorization()
         refreshControlAccess()
         loginItemState = loginState
     }
 
     @discardableResult
+    func refreshCameraAuthorization() -> AgentCameraAuthorizationState {
+        let current = cameraAuthorizationProvider()
+        if current != cameraState { cameraState = current }
+        return current
+    }
+
+    @discardableResult
     func refreshControlAccess() -> LockScreenControlAccess {
-        let current = Self.currentControlAccess()
+        let current = controlAccessProvider()
         if current != controlAccess { controlAccess = current }
         return current
     }
@@ -214,8 +238,7 @@ final class AgentSystemPermissions {
             return await active.value
         }
 
-        let current = Self.currentCameraAuthorization()
-        cameraState = current
+        let current = refreshCameraAuthorization()
         switch current {
         case .authorized:
             return true

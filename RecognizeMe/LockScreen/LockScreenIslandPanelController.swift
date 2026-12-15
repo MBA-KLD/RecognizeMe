@@ -174,6 +174,13 @@ final class LockScreenIslandPanelController {
         CATransaction.flush()
     }
 
+    /// Re-attaches prewarmed offscreen island panels to the active CGS lock-screen space after
+    /// console reactivation (Fast User Switching) so the next lock mounts in <= 1 frame.
+    func reattachOffscreenPanelsToSpaceIfNeeded() {
+        guard attachToCGSSpace, let primary = primaryPanel, let companion = companionPanel else { return }
+        _ = spaceManager.attach(windows: [primary, companion])
+    }
+
     /// Shows or updates the dual-panel lock-screen island instantaneously (<=1 frame, zero fade, zero first-frame drift):
     ///   1. Validates notch geometry (`resolveValidated`), refusing to present a drifting placeholder frame.
     ///   2. Reuses prewarmed panels & persistent `@Observable`-bound SwiftUI hosts (avoiding rootView rebuild latency).

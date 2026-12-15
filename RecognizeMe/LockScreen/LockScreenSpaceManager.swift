@@ -320,11 +320,13 @@ final class LockScreenSpaceManager {
         }
         LockScreenSpaceLedgerStore.remove(spaceIDs: deadLedgerIDs, at: ledgerURL)
 
-        // Reuse active space if still alive and configured at our exact level.
+        // Reuse active space if still alive and configured at our exact level,
+        // re-asserting `CGSShowSpaces` in case WindowServer hid it while off-console.
         if let currentSpace = activeSpaceID,
            let liveInfo = bridge.info(for: currentSpace),
            liveInfo.type == 3,
            liveInfo.absoluteLevel == absoluteLevel {
+            bridge.showSpace(currentSpace)
             let liveAfter = bridge.enumerateAllSpaces()
             return SpaceLifecycleAuditReport(
                 timestamp: Date().timeIntervalSince1970,
@@ -373,10 +375,16 @@ final class LockScreenSpaceManager {
         )
     }
 
-    /// Attaches one or more `NSWindow` instances to our lock-screen space (auto-creating the space if needed).
+    /// Attaches one or more `NSWindow` instances to our lock-screen space (re-validating,
+    /// re-showing, or recreating the space if WindowServer hid or invalidated it across console switches).
     @discardableResult
     func attach(windows: [NSWindow]) -> Bool {
-        if activeSpaceID == nil {
+        if let currentSpace = activeSpaceID,
+           let liveInfo = bridge.info(for: currentSpace),
+           liveInfo.type == 3,
+           liveInfo.absoluteLevel == absoluteLevel {
+            bridge.showSpace(currentSpace)
+        } else {
             _ = prepareSpace()
         }
         guard let spaceID = activeSpaceID else { return false }
@@ -391,7 +399,13 @@ final class LockScreenSpaceManager {
     /// Used by sibling overlays (e.g., Lock-Screen Edge Light) sharing the Island's space lifecycle.
     @discardableResult
     func attachIfSpaceExists(windows: [NSWindow]) -> Bool {
-        guard let spaceID = activeSpaceID else { return false }
+        guard let spaceID = activeSpaceID,
+              let liveInfo = bridge.info(for: spaceID),
+              liveInfo.type == 3,
+              liveInfo.absoluteLevel == absoluteLevel else {
+            return false
+        }
+        bridge.showSpace(spaceID)
         let numbers = windows.map(\.windowNumber).filter { $0 > 0 }
         guard !numbers.isEmpty else { return false }
         bridge.attachWindows(numbers, to: spaceID)

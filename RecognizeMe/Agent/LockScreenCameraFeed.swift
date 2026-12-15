@@ -65,7 +65,21 @@ private nonisolated struct CameraFeedSessionBox: @unchecked Sendable {
     let session: AVCaptureSession
 }
 
-nonisolated final class LockScreenCameraFeed: NSObject, @unchecked Sendable {
+nonisolated protocol LockScreenCameraFeeding: AnyObject, Sendable {
+    var isRunning: Bool { get }
+    var activeCameraIdentity: CameraDeviceIdentity? { get }
+    func setConsumerBusy(_ busy: Bool)
+    func setRasterizeCGImage(_ enabled: Bool)
+    func start(
+        approvedExternalCamera: ExternalCameraMatchIdentity?,
+        onFrame: @escaping @Sendable (LockScreenCameraFrame) -> Void,
+        onCameraSelected: @escaping @Sendable (CameraDeviceIdentity) -> Void,
+        onError: @escaping @Sendable (LockScreenCameraFeedError) -> Void
+    )
+    func stop()
+}
+
+nonisolated final class LockScreenCameraFeed: NSObject, LockScreenCameraFeeding, @unchecked Sendable {
     /// Minimum time between emitted frames (~10 Hz -> 3 quorum frames in ~250-350 ms with natural micro-motion).
     private let minFrameIntervalSeconds: TimeInterval
     /// Minimum initial frames skipped after `startRunning()`.

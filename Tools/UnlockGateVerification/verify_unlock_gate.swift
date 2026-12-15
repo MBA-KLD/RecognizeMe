@@ -2311,6 +2311,7 @@ private struct UnlockGateVerificationRunner {
 
             // ---------------------------------------------------------------------
             await verifyLockoutRecovery(templateVault: tVault, escrowVault: eVault, calibrator: cal, userID: uid)
+            await verifyMultiProfileFastUserSwitching(calibrator: cal)
 
             // T22 & T23: Explicit One-Time Legacy Keychain Migration & Pure Read-Only `--status` Path
             // (Uses shared `Tools/SharedTestSupport/InMemoryKeychainBackend.swift` — zero real Keychain I/O)
@@ -4679,6 +4680,758 @@ private struct UnlockGateVerificationRunner {
             && malformedBypass.protectionOverrideNoticeKey == "protectionOverride.unverified"
         check("T38 macOS 27.3 permission morphology & legacy Accessibility property test (\(t38Count) states + malformed)",
               t38OK && t38Count == 108 && malformedOK, t38Detail)
+    }
+
+    private mutating func verifyMultiProfileFastUserSwitching(calibrator: ProbabilityCalibrator?) async {
+        nonisolated final class MultiProfileSessionBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _state: CGSessionLockState = .unlocked
+            private var _uiConfirmed = false
+            private var _nowEpoch: TimeInterval = 1_760_000_000.0
+
+            var state: CGSessionLockState {
+                get { lock.withLock { _state } }
+                set { lock.withLock { _state = newValue } }
+            }
+            var uiConfirmed: Bool {
+                get { lock.withLock { _uiConfirmed } }
+                set { lock.withLock { _uiConfirmed = newValue } }
+            }
+            var nowEpoch: TimeInterval {
+                get { lock.withLock { _nowEpoch } }
+                set { lock.withLock { _nowEpoch = newValue } }
+            }
+        }
+
+        nonisolated final class ScriptedLockCameraFeed: LockScreenCameraFeeding, @unchecked Sendable {
+            private let lock = NSLock()
+            private var _isRunning = false
+            private var _consumerBusy = false
+            private var _rasterize = true
+            private var _startCount = 0
+            private var _stopCount = 0
+            private var _failFirstStartsWith: [LockScreenCameraFeedError]
+            private var _onFrame: (@Sendable (LockScreenCameraFrame) -> Void)?
+            private let identity = CameraDeviceIdentity(
+                uniqueID: "BUILTIN-FUS-CAM",
+                localizedName: "FaceTime HD Camera",
+                manufacturer: "Apple Inc.",
+                modelID: "AppleH13",
+                source: .builtIn
+            )
+
+            init(failFirstStartsWith: [LockScreenCameraFeedError] = []) {
+                self._failFirstStartsWith = failFirstStartsWith
+            }
+
+            var isRunning: Bool { lock.withLock { _isRunning } }
+            var activeCameraIdentity: CameraDeviceIdentity? { lock.withLock { _isRunning ? identity : nil } }
+            var startCount: Int { lock.withLock { _startCount } }
+            var stopCount: Int { lock.withLock { _stopCount } }
+
+            func setConsumerBusy(_ busy: Bool) { lock.withLock { _consumerBusy = busy } }
+            func setRasterizeCGImage(_ enabled: Bool) { lock.withLock { _rasterize = enabled } }
+
+            func start(
+                approvedExternalCamera: ExternalCameraMatchIdentity?,
+                onFrame: @escaping @Sendable (LockScreenCameraFrame) -> Void,
+                onCameraSelected: @escaping @Sendable (CameraDeviceIdentity) -> Void,
+                onError: @escaping @Sendable (LockScreenCameraFeedError) -> Void
+            ) {
+                let queuedError: LockScreenCameraFeedError? = lock.withLock {
+                    _startCount += 1
+                    if !_failFirstStartsWith.isEmpty {
+                        _isRunning = false
+                        return _failFirstStartsWith.removeFirst()
+                    }
+                    _isRunning = true
+                    _consumerBusy = false
+                    _onFrame = onFrame
+                    return nil
+                }
+                if let queuedError {
+                    onError(queuedError)
+                    return
+                }
+                onCameraSelected(identity)
+            }
+
+            func stop() {
+                lock.withLock {
+                    if _isRunning { _stopCount += 1 }
+                    _isRunning = false
+                    _consumerBusy = false
+                    _onFrame = nil
+                }
+            }
+
+            func emitFrame(_ image: CGImage, index: Int) -> Bool {
+                let cb: (@Sendable (LockScreenCameraFrame) -> Void)? = lock.withLock {
+                    guard _isRunning, !_consumerBusy else { return nil }
+                    _consumerBusy = true
+                    return _onFrame
+                }
+                guard let cb else { return false }
+                cb(LockScreenCameraFrame(
+                    image: image,
+                    pixelBuffer: nil,
+                    timestamp: CFAbsoluteTimeGetCurrent(),
+                    frameIndex: index,
+                    cameraSource: .builtIn,
+                    cameraIdentity: identity,
+                    mediaTimestamp: CACurrentMediaTime() + 0.05
+                ))
+                return true
+            }
+        }
+
+        nonisolated final class T39FacePrintProvider: FacePrintModelProvider, @unchecked Sendable {
+            let kind: FacePrintProviderKind = .coreMLArcFace
+            let providerIdentifier: String = "t39-fus-provider"
+            let inputSideLength: Int = 112
+            let isAvailable: Bool = true
+            private let lock = NSLock()
+            private let baseVec: [Float]
+            private var count = 0
+
+            init(baseVec: [Float]) { self.baseVec = baseVec }
+
+            func extractFacePrint(from crop: GrayscaleFaceCrop) throws -> FacePrintOutput {
+                let idx = lock.withLock { count += 1; return count }
+                var varied = baseVec
+                varied[2] = Float(idx) * 0.02
+                let (normed, _) = FacePrintVectorMath.l2Normalize(varied)
+                return FacePrintOutput(
+                    embedding: normed,
+                    confidence: 0.94,
+                    inferenceMilliseconds: 1.0,
+                    providerID: providerIdentifier
+                )
+            }
+        }
+
+        nonisolated final class T39LiveAntiSpoofProvider: AntiSpoofingModelProvider, @unchecked Sendable {
+            let modelIdentifier: String = "t39-mock-pad"
+            let modelVersion: String = "1.0.0"
+            let deploymentThreshold: Float = 0.53
+            let inputSideLength: Int = 384
+            let isAvailable: Bool = true
+
+            func evaluateLiveness(
+                grayscaleCrop384: GrayscaleFaceCrop,
+                landmarks: FivePointFaceLandmarks?
+            ) throws -> AntiSpoofModelOutput {
+                var emb = [Float](repeating: 0, count: 256)
+                emb[0] = 1.0
+                return AntiSpoofModelOutput(livenessScore: 0.96, logCosine: 0.96, embedding256: emb)
+            }
+        }
+
+        nonisolated final class ScriptedAgentAuthSession: LockScreenAuthenticationSessionRunning, @unchecked Sendable {
+            private let inner: AuthenticationSession
+            private let observation: VNFaceObservation
+
+            init(inner: AuthenticationSession, observation: VNFaceObservation) {
+                self.inner = inner
+                self.observation = observation
+            }
+
+            func updateMinFaceSpanRatio(_ ratio: Double) { inner.updateMinFaceSpanRatio(ratio) }
+
+            func start(
+                operationID: UUID,
+                onResult: @escaping @Sendable (IdentityMatchingResult) -> Void
+            ) async -> Bool {
+                await inner.start(operationID: operationID, onResult: onResult)
+            }
+
+            func submitLiveFrame(
+                _ image: CGImage,
+                timestamp: TimeInterval,
+                cameraSource: CameraSourceKind
+            ) async -> DualVerdictResult? {
+                await inner.submitFrame(
+                    image,
+                    timestamp: timestamp,
+                    precomputedObservation: observation,
+                    precomputedCaptureQuality: 0.90,
+                    cameraSource: cameraSource
+                )
+            }
+
+            func cancel() async { await inner.cancel() }
+        }
+
+        func makeTest720pImage() -> CGImage {
+            let cs = CGColorSpaceCreateDeviceRGB()
+            let ctx = CGContext(
+                data: nil,
+                width: 1280,
+                height: 720,
+                bitsPerComponent: 8,
+                bytesPerRow: 1280 * 4,
+                space: cs,
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            )!
+            ctx.setFillColor(CGColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1.0))
+            ctx.fill(CGRect(x: 0, y: 0, width: 1280, height: 720))
+            return ctx.makeImage()!
+        }
+
+        let sidePx = 0.32 * 720.0
+        let normW = sidePx / 1280.0
+        let normH = sidePx / 720.0
+        let closeRect = CGRect(
+            x: (1.0 - normW) * 0.5,
+            y: (1.0 - normH) * 0.5,
+            width: normW,
+            height: normH
+        )
+        let testFrame = makeTest720pImage()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("recognizeme-fus-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let enrolledVec: [Float] = {
+            var v = [Float](repeating: 0, count: FacePrintOutput.embeddingDimension)
+            v[0] = 1.0
+            return v
+        }()
+        let testUserID = UUID()
+        let expectedPasscode = "MainProfilePass123!"
+        let grantedControl = LockScreenControlAccess(
+            scope: .allApplications,
+            accessibilityTrusted: true,
+            lockScreenTargetTrusted: nil,
+            postEventAccess: true
+        )
+
+        func makeEnrolledFixture(tag: String, initialLockout: PersistedLockoutState? = nil) async throws -> (
+            adjudicator: UnlockAdjudicator,
+            escrow: EscrowSecretVault,
+            backend: InMemoryKeychainBackend,
+            padAuditURL: URL
+        ) {
+            let subDir = dir.appendingPathComponent(tag, isDirectory: true)
+            let vault = TemplateVault(vaultDirectoryURL: subDir.appendingPathComponent("Vault"), keyStore: InMemoryTestKeyStore())
+            let backend = InMemoryKeychainBackend()
+            let escrow = EscrowSecretVault(service: "ryo.RecognizeMe.test.fus.\(tag)", account: "escrow", keychainBackend: backend)
+            try escrow.storeSecret(Data(expectedPasscode.utf8), label: "T39")
+            let lockoutStore = KeychainLockoutStateStore(service: "ryo.RecognizeMe.test.fus.lockout.\(tag)", backend: backend)
+            if let initialLockout {
+                try lockoutStore.save(initialLockout)
+            }
+            let adj = UnlockAdjudicator(
+                templateVault: vault,
+                escrowVault: escrow,
+                calibrator: calibrator,
+                maxConsecutiveFailures: 5,
+                lockoutStore: lockoutStore,
+                reauthPolicy: .disabled
+            )
+            _ = try await adj.registerEnrolledTemplate(
+                userID: testUserID,
+                samples: [
+                    EnrollmentFeatureSample(
+                        direction: .center,
+                        embedding: enrolledVec,
+                        rawQualityScore: 0.94,
+                        captureQuality: 0.92,
+                        detectionConfidence: 0.99
+                    ),
+                ],
+                providerID: "t39-fus-provider",
+                usedFewerAngles: true,
+                faceRole: .primary
+            )
+            return (adj, escrow, backend, subDir.appendingPathComponent("pad.jsonl"))
+        }
+
+        let wsnc = NSWorkspace.shared.notificationCenter
+        let dnc = DistributedNotificationCenter.default()
+
+        // ---------------------------------------------------------------------
+        // T39a: Switch Main -> Profile 2 (including racing lock before off-console) ->
+        //       Ignore off-console noise -> Switch back to Main Lock Screen -> Face Unlock succeeds!
+        // ---------------------------------------------------------------------
+        do {
+            let fix = try await makeEnrolledFixture(tag: "t39a")
+            let logURL = dir.appendingPathComponent("t39a-events.jsonl")
+            let sessionBox = MultiProfileSessionBox()
+            let monitor = LockScreenSessionMonitor(
+                lockDebounce: 0.01,
+                unlockDebounce: 0.01,
+                deferInitialQuery: true,
+                sessionLockStateProvider: { sessionBox.state },
+                lockUIShowingProvider: { sessionBox.uiConfirmed },
+                confirmedLockUIShowingProvider: { sessionBox.uiConfirmed },
+                screenSaverRunningProvider: { false },
+                wallClockEpochProvider: { sessionBox.nowEpoch }
+            )
+            let mockCamera = ScriptedLockCameraFeed()
+            let mockFocus = MockPasswordFocusChecker()
+            let poster = RecordingKeystrokePoster()
+            let injector = LockScreenPasswordInjector(
+                escrowVault: fix.escrow,
+                focusChecker: mockFocus,
+                eventPoster: poster,
+                interCharacterDelayMilliseconds: 0.0,
+                preReturnDelayMilliseconds: 0.0,
+                postWakeSettleMilliseconds: 0.0,
+                initialLockUISettleMilliseconds: 0.0,
+                revealPasswordFieldBeforeTyping: false,
+                revealFieldSettleMilliseconds: 0.0,
+                postDeleteSettleMilliseconds: 0.0
+            )
+            let perms = AgentSystemPermissions(
+                cameraAuthorizationProvider: { .authorized },
+                controlAccessProvider: { grantedControl },
+                loginItemStateProvider: { .enabled }
+            )
+            let agent = LockScreenUnlockAgent(
+                configuration: LockScreenUnlockAgentConfiguration(
+                    attachToCGSSpace: false,
+                    startIslandController: false,
+                    publishSystemStatusSnapshots: false,
+                    muteAudio: true,
+                    lockAppearSettleSeconds: 0.01,
+                    eventLogURL: logURL
+                ),
+                initialSettings: RecognizeMeSettings(delayUnlockAfterLock: true, reauthTimeoutSeconds: 0.0),
+                preserveConfigurationLimits: true,
+                pipelineRuntime: RecognitionPipelineRuntime(adjudicator: fix.adjudicator),
+                externalCameraApprovalStore: ExternalCameraApprovalStore(keychainBackend: InMemoryKeychainBackend()),
+                permissions: perms,
+                passwordInjector: injector,
+                cameraFeed: mockCamera,
+                sessionMonitor: monitor,
+                legacyKeychainMigrationHandler: { .alreadyCompleted },
+                authenticationSessionFactory: { minSpan in
+                    let inner = AuthenticationSession(
+                        provider: T39FacePrintProvider(baseVec: enrolledVec),
+                        adjudicator: fix.adjudicator,
+                        antiSpoofingEvaluator: AntiSpoofingEvaluator(
+                            modelProvider: T39LiveAntiSpoofProvider(),
+                            auditLogURL: fix.padAuditURL
+                        ),
+                        minFaceSpanRatio: minSpan,
+                        minDetectionConfidence: FaceProximityGeometry.defaultMinDetectionConfidence
+                    )
+                    return ScriptedAgentAuthSession(inner: inner, observation: VNFaceObservation(boundingBox: closeRect))
+                }
+            )
+            defer {
+                agent.stop()
+                agent.islandController.stop()
+            }
+
+            agent.start()
+            await agent.waitForStartupReady()
+
+            // 1. User switches from Main profile to Profile 2:
+            //    Simulate the worst-case race where `screenIsLocked` arrives briefly BEFORE `isOnConsole` flips to `false`.
+            sessionBox.state = CGSessionLockState(rawScreenIsLocked: true, screenLockedTimeEpoch: sessionBox.nowEpoch, isOnConsole: true)
+            sessionBox.uiConfirmed = true
+            dnc.postNotificationName(Notification.Name("com.apple.screenIsLocked"), object: nil, userInfo: nil, deliverImmediately: true)
+            try? await Task.sleep(for: .milliseconds(60))
+
+            sessionBox.state = CGSessionLockState(rawScreenIsLocked: true, screenLockedTimeEpoch: sessionBox.nowEpoch, isOnConsole: false)
+            wsnc.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+            try? await Task.sleep(for: .milliseconds(80))
+
+            let pausedOffConsole = !agent.isConsoleSessionActive && !agent.isScreenLocked && !mockCamera.isRunning
+            let startsBeforeNoise = mockCamera.startCount
+
+            // 2. While Profile 2 is active (`isOnConsole == false`), wake/lock notifications must not activate Main profile.
+            dnc.postNotificationName(Notification.Name("com.apple.screenIsLocked"), object: nil, userInfo: nil, deliverImmediately: true)
+            wsnc.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+            try? await Task.sleep(for: .milliseconds(80))
+            let quietWhileOffConsole = (mockCamera.startCount == startsBeforeNoise && !mockCamera.isRunning && !agent.isScreenLocked)
+
+            // 3. Switch back from Profile 2 onto Main profile's Lock Screen -> MUST immediately start scanning & unlock!
+            sessionBox.state = CGSessionLockState(rawScreenIsLocked: true, screenLockedTimeEpoch: sessionBox.nowEpoch, isOnConsole: true)
+            sessionBox.uiConfirmed = true
+            wsnc.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+
+            for _ in 0..<80 {
+                if mockCamera.isRunning { break }
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            let cameraStartedOnSwitchBack = mockCamera.isRunning
+
+            // Deliver matching quorum frames (must unlock via wakePassthrough without requiring 1.5 s walk-away!).
+            var emitted = 0
+            for idx in 0..<40 {
+                if poster.submittedPassword != nil { break }
+                if mockCamera.emitFrame(testFrame, index: idx) {
+                    emitted += 1
+                }
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            let unlockedOnSwitchBack = (poster.submittedPassword == expectedPasscode)
+
+            // Confirm unlock transition clears cleanly.
+            sessionBox.state = .unlocked
+            sessionBox.uiConfirmed = false
+            dnc.postNotificationName(Notification.Name("com.apple.screenIsUnlocked"), object: nil, userInfo: nil, deliverImmediately: true)
+            try? await Task.sleep(for: .milliseconds(60))
+
+            RecognizeMeJSONLLogger.flush()
+            let logText = (try? String(contentsOf: logURL, encoding: .utf8)) ?? ""
+            let loggedResign = logText.contains("\"event\":\"console_session_resigned\"")
+            let noFalseManualUnlockOnResign = !logText.contains("\"event\":\"unlocked_manually\"")
+            let loggedSwitchBackWakePassthrough = logText.contains("console_session_became_active_locked")
+                && logText.contains("gateMode=wakePassthrough")
+
+            check(
+                "T39a Multi-Profile Fast User Switching: Off-Console Pause + Switch-Back Face Unlock",
+                pausedOffConsole
+                    && quietWhileOffConsole
+                    && cameraStartedOnSwitchBack
+                    && unlockedOnSwitchBack
+                    && loggedResign
+                    && noFalseManualUnlockOnResign
+                    && loggedSwitchBackWakePassthrough,
+                "paused=\(pausedOffConsole) quiet=\(quietWhileOffConsole) camStarted=\(cameraStartedOnSwitchBack) unlocked=\(unlockedOnSwitchBack) emitted=\(emitted) resign=\(loggedResign) noFalseManual=\(noFalseManualUnlockOnResign) switchBackLog=\(loggedSwitchBackWakePassthrough)"
+            )
+        } catch {
+            check("T39a Multi-Profile Fast User Switching fixture", false, String(describing: error))
+        }
+
+        // ---------------------------------------------------------------------
+        // T39b: Transient Console-Handover `postEventAccess` & Camera Interruption Recovery
+        // ---------------------------------------------------------------------
+        do {
+            let fix = try await makeEnrolledFixture(tag: "t39b")
+            let logURL = dir.appendingPathComponent("t39b-events.jsonl")
+            let sessionBox = MultiProfileSessionBox()
+            sessionBox.state = CGSessionLockState(rawScreenIsLocked: true, screenLockedTimeEpoch: sessionBox.nowEpoch, isOnConsole: false)
+            let monitor = LockScreenSessionMonitor(
+                lockDebounce: 0.01,
+                unlockDebounce: 0.01,
+                deferInitialQuery: false,
+                sessionLockStateProvider: { sessionBox.state },
+                lockUIShowingProvider: { sessionBox.uiConfirmed },
+                confirmedLockUIShowingProvider: { sessionBox.uiConfirmed },
+                screenSaverRunningProvider: { false },
+                wallClockEpochProvider: { sessionBox.nowEpoch }
+            )
+            // First 2 control-access reads return transient `postEventAccess: false` before WindowServer settles.
+            let controlReads = Mutex<Int>(0)
+            let settlingPerms = AgentSystemPermissions(
+                cameraAuthorizationProvider: { .authorized },
+                controlAccessProvider: {
+                    let n = controlReads.withLock { v -> Int in v += 1; return v }
+                    if n <= 3 {
+                        return LockScreenControlAccess(
+                            scope: .allApplications,
+                            accessibilityTrusted: true,
+                            lockScreenTargetTrusted: nil,
+                            postEventAccess: false
+                        )
+                    }
+                    return grantedControl
+                },
+                loginItemStateProvider: { .enabled }
+            )
+            // First camera start fails with `.sessionInterrupted` during `cameracaptured` UID handover; retry succeeds.
+            let flakyCamera = ScriptedLockCameraFeed(failFirstStartsWith: [.sessionInterrupted])
+            let mockFocus = MockPasswordFocusChecker()
+            let poster = RecordingKeystrokePoster()
+            let injector = LockScreenPasswordInjector(
+                escrowVault: fix.escrow,
+                focusChecker: mockFocus,
+                eventPoster: poster,
+                interCharacterDelayMilliseconds: 0.0,
+                preReturnDelayMilliseconds: 0.0,
+                postWakeSettleMilliseconds: 0.0,
+                initialLockUISettleMilliseconds: 0.0,
+                revealPasswordFieldBeforeTyping: false,
+                revealFieldSettleMilliseconds: 0.0,
+                postDeleteSettleMilliseconds: 0.0
+            )
+            let agent = LockScreenUnlockAgent(
+                configuration: LockScreenUnlockAgentConfiguration(
+                    attachToCGSSpace: false,
+                    startIslandController: false,
+                    publishSystemStatusSnapshots: false,
+                    muteAudio: true,
+                    lockAppearSettleSeconds: 0.01,
+                    eventLogURL: logURL
+                ),
+                initialSettings: RecognizeMeSettings(delayUnlockAfterLock: true, reauthTimeoutSeconds: 0.0),
+                preserveConfigurationLimits: true,
+                pipelineRuntime: RecognitionPipelineRuntime(adjudicator: fix.adjudicator),
+                externalCameraApprovalStore: ExternalCameraApprovalStore(keychainBackend: InMemoryKeychainBackend()),
+                permissions: settlingPerms,
+                passwordInjector: injector,
+                cameraFeed: flakyCamera,
+                sessionMonitor: monitor,
+                legacyKeychainMigrationHandler: { .alreadyCompleted },
+                authenticationSessionFactory: { minSpan in
+                    let inner = AuthenticationSession(
+                        provider: T39FacePrintProvider(baseVec: enrolledVec),
+                        adjudicator: fix.adjudicator,
+                        antiSpoofingEvaluator: AntiSpoofingEvaluator(
+                            modelProvider: T39LiveAntiSpoofProvider(),
+                            auditLogURL: fix.padAuditURL
+                        ),
+                        minFaceSpanRatio: minSpan,
+                        minDetectionConfidence: FaceProximityGeometry.defaultMinDetectionConfidence
+                    )
+                    return ScriptedAgentAuthSession(inner: inner, observation: VNFaceObservation(boundingBox: closeRect))
+                }
+            )
+            defer {
+                agent.stop()
+                agent.islandController.stop()
+            }
+
+            agent.start()
+            await agent.waitForStartupReady()
+            let startedDormantOffConsole = !agent.isConsoleSessionActive && !agent.isScreenLocked
+
+            // Switch back onto Main profile's Lock Screen.
+            sessionBox.state = CGSessionLockState(rawScreenIsLocked: true, screenLockedTimeEpoch: sessionBox.nowEpoch, isOnConsole: true)
+            sessionBox.uiConfirmed = true
+            wsnc.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+
+            // Wait through transient postEventAccess poll + 250 ms camera handover retry.
+            for _ in 0..<120 {
+                if flakyCamera.isRunning { break }
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            let recoveredCamera = flakyCamera.isRunning && flakyCamera.startCount >= 2
+
+            for idx in 0..<40 {
+                if poster.submittedPassword != nil { break }
+                _ = flakyCamera.emitFrame(testFrame, index: idx)
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            let unlockedAfterRecovery = (poster.submittedPassword == expectedPasscode)
+
+            RecognizeMeJSONLLogger.flush()
+            let logText = (try? String(contentsOf: logURL, encoding: .utf8)) ?? ""
+            let loggedRetry = logText.contains("\"event\":\"camera_transient_retry_scheduled\"")
+
+            check(
+                "T39b Console-Handover Transient postEventAccess & Camera Interruption Recovery",
+                startedDormantOffConsole && recoveredCamera && unlockedAfterRecovery && loggedRetry,
+                "dormant=\(startedDormantOffConsole) recoveredCam=\(recoveredCamera)(starts=\(flakyCamera.startCount)) unlocked=\(unlockedAfterRecovery) retryLogged=\(loggedRetry)"
+            )
+        } catch {
+            check("T39b Console-Handover recovery fixture", false, String(describing: error))
+        }
+
+        // ---------------------------------------------------------------------
+        // T39c: Off-Console Resign Preserves Lockout; Touch ID Direct Switch-Back Resets Lockout
+        // ---------------------------------------------------------------------
+        do {
+            let fix = try await makeEnrolledFixture(
+                tag: "t39c",
+                initialLockout: PersistedLockoutState(consecutiveFailures: 5, lockoutReason: .consecutiveFailures)
+            )
+            let logURL = dir.appendingPathComponent("t39c-events.jsonl")
+            let sessionBox = MultiProfileSessionBox()
+            sessionBox.state = .unlocked
+            let monitor = LockScreenSessionMonitor(
+                lockDebounce: 0.01,
+                unlockDebounce: 0.01,
+                deferInitialQuery: true,
+                sessionLockStateProvider: { sessionBox.state },
+                lockUIShowingProvider: { sessionBox.uiConfirmed },
+                confirmedLockUIShowingProvider: { sessionBox.uiConfirmed },
+                screenSaverRunningProvider: { false },
+                wallClockEpochProvider: { sessionBox.nowEpoch }
+            )
+            let agent = LockScreenUnlockAgent(
+                configuration: LockScreenUnlockAgentConfiguration(
+                    attachToCGSSpace: false,
+                    startIslandController: false,
+                    publishSystemStatusSnapshots: false,
+                    muteAudio: true,
+                    eventLogURL: logURL
+                ),
+                initialSettings: RecognizeMeSettings(reauthTimeoutSeconds: 0.0),
+                preserveConfigurationLimits: true,
+                pipelineRuntime: RecognitionPipelineRuntime(adjudicator: fix.adjudicator),
+                externalCameraApprovalStore: ExternalCameraApprovalStore(keychainBackend: InMemoryKeychainBackend()),
+                permissions: AgentSystemPermissions(
+                    cameraAuthorizationProvider: { .authorized },
+                    controlAccessProvider: { grantedControl },
+                    loginItemStateProvider: { .enabled }
+                ),
+                cameraFeed: ScriptedLockCameraFeed(),
+                sessionMonitor: monitor,
+                legacyKeychainMigrationHandler: { .alreadyCompleted }
+            )
+            defer {
+                agent.stop()
+                agent.islandController.stop()
+            }
+
+            agent.start()
+            await agent.waitForStartupReady()
+            let lockedOutInitially = (await fix.adjudicator.syncState() == .lockedOut(reason: .consecutiveFailures))
+
+            // Switch away to Profile 2: lockout MUST remain intact (never reset by resigning console!).
+            sessionBox.state = CGSessionLockState(rawScreenIsLocked: true, screenLockedTimeEpoch: sessionBox.nowEpoch, isOnConsole: false)
+            wsnc.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+            try? await Task.sleep(for: .milliseconds(60))
+            let lockoutPreservedOffConsole = (await fix.adjudicator.syncState() == .lockedOut(reason: .consecutiveFailures))
+
+            // Switch back directly into unlocked Main desktop (e.g. Touch ID Fast User Switching):
+            // manual authentication occurred during switch -> lockout resets cleanly!
+            sessionBox.state = .unlocked
+            wsnc.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+            for _ in 0..<40 {
+                if await fix.adjudicator.syncState() == .ready(enrolledUserCount: 1) { break }
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            let readyAfterDirectTouchIDSwitch = (await fix.adjudicator.syncState() == .ready(enrolledUserCount: 1))
+
+            RecognizeMeJSONLLogger.flush()
+            let logText = (try? String(contentsOf: logURL, encoding: .utf8)) ?? ""
+            let loggedManualReset = logText.contains("\"event\":\"console_session_became_active_unlocked\"")
+                && logText.contains("manualAuthReset=true")
+
+            check(
+                "T39c Fast User Switching Lockout Preservation on Resign & Manual-Auth Reset on Direct Unlocked Return",
+                lockedOutInitially && lockoutPreservedOffConsole && readyAfterDirectTouchIDSwitch && loggedManualReset,
+                "initial=\(lockedOutInitially) preservedOffConsole=\(lockoutPreservedOffConsole) readyAfterReturn=\(readyAfterDirectTouchIDSwitch) log=\(loggedManualReset)"
+            )
+        } catch {
+            check("T39c Fast User Switching lockout fixture", false, String(describing: error))
+        }
+
+        // ---------------------------------------------------------------------
+        // T39d: Cross-Profile Global `notifyd` Clobber Resilience & Off-Console Injector Fail-Closed
+        // ---------------------------------------------------------------------
+        do {
+            let clobberedChecker = SystemPasswordFocusChecker(
+                requireLockedSession: true,
+                allowSelfProcessForTesting: false,
+                permitsControlProvider: { true },
+                isSessionLockedProvider: { true },
+                isLockUIShowingProvider: { false }, // Clobbered to `0` by Profile 2's loginwindow in global notifyd!
+                isScreenSaverRunningProvider: { false },
+                interactiveModifiersProvider: { [] },
+                secondsSinceHardwareKeyDownProvider: { 10.0 },
+                focusedSecureFieldOverrideForTesting: { .focusedSecureField(ownerPID: 428) }
+            )
+            let recoveredFromNotifydClobber = clobberedChecker.isLockUIShowing()
+
+            let realSaverChecker = SystemPasswordFocusChecker(
+                requireLockedSession: true,
+                allowSelfProcessForTesting: false,
+                permitsControlProvider: { true },
+                isSessionLockedProvider: { true },
+                isLockUIShowingProvider: { false },
+                isScreenSaverRunningProvider: { true }, // Real ScreenSaver is running!
+                interactiveModifiersProvider: { [] },
+                secondsSinceHardwareKeyDownProvider: { 10.0 },
+                focusedSecureFieldOverrideForTesting: { .focusedSecureField(ownerPID: 428) }
+            )
+            let respectsRealScreenSaver = !realSaverChecker.isLockUIShowing()
+
+            let offConsoleChecker = SystemPasswordFocusChecker(
+                requireLockedSession: true,
+                allowSelfProcessForTesting: false,
+                permitsControlProvider: { true },
+                isSessionLockedProvider: {
+                    LockScreenSessionMonitor.evaluateSessionLocked(
+                        state: .offConsole,
+                        nowEpoch: 1_760_000_000.0,
+                        confirmedLockUIShowing: { true }
+                    )
+                },
+                isLockUIShowingProvider: { false },
+                isScreenSaverRunningProvider: { false },
+                interactiveModifiersProvider: { [] },
+                secondsSinceHardwareKeyDownProvider: { 10.0 },
+                focusedSecureFieldOverrideForTesting: { .focusedSecureField(ownerPID: 428) }
+            )
+            let offConsoleBackend = InMemoryKeychainBackend()
+            let offConsoleEscrow = EscrowSecretVault(
+                service: "ryo.RecognizeMe.test.fus.offconsole",
+                account: "escrow",
+                keychainBackend: offConsoleBackend
+            )
+            try offConsoleEscrow.storeSecret(Data("ShouldNeverRead!".utf8), label: "T39d")
+            let readsBeforeOffConsole = offConsoleBackend.totalReadOps
+            let offConsolePoster = RecordingKeystrokePoster()
+            let offConsoleInjector = LockScreenPasswordInjector(
+                escrowVault: offConsoleEscrow,
+                focusChecker: offConsoleChecker,
+                eventPoster: offConsolePoster,
+                interCharacterDelayMilliseconds: 0.0,
+                preReturnDelayMilliseconds: 0.0,
+                postWakeSettleMilliseconds: 0.0,
+                initialLockUISettleMilliseconds: 0.0,
+                revealPasswordFieldBeforeTyping: false,
+                revealFieldSettleMilliseconds: 0.0,
+                postDeleteSettleMilliseconds: 0.0
+            )
+            let mockAdj = MockUnlockAdjudicator()
+            let opID = UUID()
+            let receipt = UnlockAuthorizationReceipt(
+                receiptID: UUID(),
+                operationID: opID,
+                userID: testUserID,
+                issuedAt: Date(),
+                issuedAtMonotonicSeconds: RecognizeMeMonotonicClock.continuousSeconds(),
+                escrowKeyTag: offConsoleEscrow.escrowKeyTag
+            )
+            await mockAdj.recordUnlocked(receipt)
+            let offConsoleOutcome = await offConsoleInjector.redeemAndInject(receipt: receipt, adjudicator: mockAdj)
+            let abortedOffConsole = (offConsoleOutcome == .aborted(.sessionNotLocked))
+            let zeroOffConsoleKeychainReads = (offConsoleBackend.totalReadOps == readsBeforeOffConsole)
+            let zeroOffConsoleEvents = offConsolePoster.recordedEvents.isEmpty
+
+            // Also verify injection SUCCEEDS under clobbered notifyd (zero `.lockUINotReady` abort!).
+            let clobberPoster = RecordingKeystrokePoster()
+            let clobberInjector = LockScreenPasswordInjector(
+                escrowVault: offConsoleEscrow,
+                focusChecker: clobberedChecker,
+                eventPoster: clobberPoster,
+                interCharacterDelayMilliseconds: 0.0,
+                preReturnDelayMilliseconds: 0.0,
+                postWakeSettleMilliseconds: 0.0,
+                initialLockUISettleMilliseconds: 0.0,
+                revealPasswordFieldBeforeTyping: false,
+                revealFieldSettleMilliseconds: 0.0,
+                postDeleteSettleMilliseconds: 0.0
+            )
+            let opID2 = UUID()
+            let receipt2 = UnlockAuthorizationReceipt(
+                receiptID: UUID(),
+                operationID: opID2,
+                userID: testUserID,
+                issuedAt: Date(),
+                issuedAtMonotonicSeconds: RecognizeMeMonotonicClock.continuousSeconds(),
+                escrowKeyTag: offConsoleEscrow.escrowKeyTag
+            )
+            await mockAdj.recordUnlocked(receipt2)
+            let clobberOutcome = await clobberInjector.redeemAndInject(receipt: receipt2, adjudicator: mockAdj)
+            let injectedUnderNotifydClobber: Bool = {
+                if case .injected = clobberOutcome { return clobberPoster.submittedPassword == "ShouldNeverRead!" }
+                return false
+            }()
+
+            check(
+                "T39d Cross-Profile notifyd Clobber Recovery & Off-Console Injector Fail-Closed",
+                recoveredFromNotifydClobber
+                    && respectsRealScreenSaver
+                    && !offConsoleChecker.isLockUIShowing()
+                    && abortedOffConsole
+                    && zeroOffConsoleKeychainReads
+                    && zeroOffConsoleEvents
+                    && injectedUnderNotifydClobber,
+                "clobberRecover=\(recoveredFromNotifydClobber) saverRespected=\(respectsRealScreenSaver) offConsoleAborted=\(abortedOffConsole) zeroKC=\(zeroOffConsoleKeychainReads) zeroEvents=\(zeroOffConsoleEvents) injectedUnderClobber=\(injectedUnderNotifydClobber)"
+            )
+        } catch {
+            check("T39d Cross-Profile injector fixture", false, String(describing: error))
+        }
     }
 }
 

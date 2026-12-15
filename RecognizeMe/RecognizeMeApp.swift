@@ -216,6 +216,13 @@ final class RecognizeMeAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
     private var activeExportSavePanel: NSSavePanel?
     private var isDiagnosticExportRunning: Bool = false
 
+    private var isDesktopInteractiveUnavailable: Bool {
+        if let agent, (agent.isScreenLocked || !agent.isConsoleSessionActive) {
+            return true
+        }
+        return LockScreenSessionMonitor.queryCGSessionIsLockedOrOffConsole()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Accessory (no Dock icon) policy even if launched directly via executable binary.
         NSApp.setActivationPolicy(.accessory)
@@ -286,8 +293,8 @@ final class RecognizeMeAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
 
         // Start Sparkle 2 automatic updater (launch check + 24-hour background schedule, silent download).
         let updater = SparkleUpdateController(
-            isScreenLockedProvider: { [weak unlockAgent] in
-                unlockAgent?.isScreenLocked ?? LockScreenSessionMonitor.queryCGSessionIsLocked()
+            isScreenLockedProvider: { [weak self] in
+                self?.isDesktopInteractiveUnavailable ?? LockScreenSessionMonitor.queryCGSessionIsLockedOrOffConsole()
             },
             onAuditEvent: { [weak unlockAgent] event, detail in
                 unlockAgent?.recordExternalAuditEvent(event: event, detail: detail)
@@ -863,8 +870,8 @@ final class RecognizeMeAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
     ) {
         guard let agent else { return }
 
-        // Never present interactive TCC dialogs, System Settings, or Setup windows while locked.
-        if agent.isScreenLocked || LockScreenSessionMonitor.queryCGSessionIsLocked() {
+        // Never present interactive TCC dialogs, System Settings, or Setup windows while locked or off-console.
+        if isDesktopInteractiveUnavailable {
             Self.recordCameraPermissionAudit(agent: agent, source: source, detail: "skipped=screen_locked")
             return
         }
@@ -880,7 +887,7 @@ final class RecognizeMeAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
         case .notDetermined:
             Task { @MainActor [weak self, weak agent] in
                 guard let self, let agent else { return }
-                guard !agent.isScreenLocked, !LockScreenSessionMonitor.queryCGSessionIsLocked() else {
+                guard !self.isDesktopInteractiveUnavailable else {
                     Self.recordCameraPermissionAudit(agent: agent, source: source, detail: "skipped=screen_locked")
                     return
                 }
@@ -918,8 +925,8 @@ final class RecognizeMeAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
     // MARK: - Diagnostic Log Export (UI Save Panel + Headless CLI)
 
     private func presentDiagnosticExportSavePanel() {
-        // Never present interactive save dialogs while the screen is locked.
-        if (agent?.isScreenLocked ?? false) || LockScreenSessionMonitor.queryCGSessionIsLocked() {
+        // Never present interactive save dialogs while the screen is locked or off-console.
+        if isDesktopInteractiveUnavailable {
             return
         }
 
@@ -1045,13 +1052,11 @@ final class RecognizeMeAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
                 event: "diagnostic_logs_exported",
                 detail: "files=\(result.includedFiles.count) bytes=\(result.archiveBytes)"
             )
-            if revealInFinder,
-               !(agent?.isScreenLocked ?? false),
-               !LockScreenSessionMonitor.queryCGSessionIsLocked() {
+            if revealInFinder, !isDesktopInteractiveUnavailable {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: result.exportedPath)])
             }
         } catch {
-            guard !(agent?.isScreenLocked ?? false), !LockScreenSessionMonitor.queryCGSessionIsLocked() else {
+            guard !isDesktopInteractiveUnavailable else {
                 return
             }
             let alert = NSAlert()

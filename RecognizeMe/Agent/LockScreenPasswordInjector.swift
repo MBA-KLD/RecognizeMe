@@ -208,35 +208,46 @@ nonisolated final class SystemPasswordFocusChecker: PasswordFocusChecking, Senda
 
     let requireLockedSession: Bool
     let allowSelfProcessForTesting: Bool
+    let permitsControlProvider: @Sendable () -> Bool
     let isSessionLockedProvider: @Sendable () -> Bool
     let isLockUIShowingProvider: @Sendable () -> Bool
+    let isScreenSaverRunningProvider: @Sendable () -> Bool
     let interactiveModifiersProvider: @Sendable () -> CGEventFlags
     let secondsSinceHardwareKeyDownProvider: @Sendable () -> CFTimeInterval
+    let focusedSecureFieldOverrideForTesting: (@Sendable () -> PasswordFocusCheckResult)?
 
     private let focusCache = Mutex<FocusCache>(FocusCache())
 
     init(
         requireLockedSession: Bool = true,
         allowSelfProcessForTesting: Bool = false,
+        permitsControlProvider: @escaping @Sendable () -> Bool = {
+            AgentSystemPermissions.currentControlAccess().permitsLockScreenControl
+        },
         isSessionLockedProvider: @escaping @Sendable () -> Bool = { LockScreenSessionMonitor.queryCGSessionIsLocked() },
         isLockUIShowingProvider: @escaping @Sendable () -> Bool = { LockScreenSessionMonitor.queryLockUIIsShowing() },
+        isScreenSaverRunningProvider: @escaping @Sendable () -> Bool = { LockScreenSessionMonitor.isSystemScreenSaverRunning() },
         interactiveModifiersProvider: @escaping @Sendable () -> CGEventFlags = {
             CGEventSource.flagsState(.hidSystemState).intersection(SystemPasswordFocusChecker.interactiveModifierMask)
         },
         secondsSinceHardwareKeyDownProvider: @escaping @Sendable () -> CFTimeInterval = {
             CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown)
-        }
+        },
+        focusedSecureFieldOverrideForTesting: (@Sendable () -> PasswordFocusCheckResult)? = nil
     ) {
         self.requireLockedSession = requireLockedSession
         self.allowSelfProcessForTesting = allowSelfProcessForTesting
+        self.permitsControlProvider = permitsControlProvider
         self.isSessionLockedProvider = isSessionLockedProvider
         self.isLockUIShowingProvider = isLockUIShowingProvider
+        self.isScreenSaverRunningProvider = isScreenSaverRunningProvider
         self.interactiveModifiersProvider = interactiveModifiersProvider
         self.secondsSinceHardwareKeyDownProvider = secondsSinceHardwareKeyDownProvider
+        self.focusedSecureFieldOverrideForTesting = focusedSecureFieldOverrideForTesting
     }
 
     func permitsLockScreenControl() -> Bool {
-        AgentSystemPermissions.currentControlAccess().permitsLockScreenControl
+        permitsControlProvider()
     }
 
     func isSessionLocked() -> Bool {
@@ -244,7 +255,21 @@ nonisolated final class SystemPasswordFocusChecker: PasswordFocusChecking, Senda
     }
 
     func isLockUIShowing() -> Bool {
-        !requireLockedSession || isLockUIShowingProvider()
+        if !requireLockedSession || isLockUIShowingProvider() {
+            return true
+        }
+        // Global `notifyd` `com.apple.sessionagent.screenLockUIIsShowing` can be overwritten to `0`
+        // by another logged-in user profile's `loginwindow` during Fast User Switching. If no system
+        // ScreenSaver is running and our session's verified `com.apple.loginwindow` already holds
+        // focus on an enabled `AXSecureTextField`, Lock UI is authoritatively ready.
+        guard (!allowSelfProcessForTesting || focusedSecureFieldOverrideForTesting != nil),
+              !isScreenSaverRunningProvider() else {
+            return false
+        }
+        if case .focusedSecureField = verifyPasswordFieldFocus(requireEmptyField: false) {
+            return true
+        }
+        return false
     }
 
     func activeInteractiveModifierFlags() -> CGEventFlags {
@@ -280,6 +305,10 @@ nonisolated final class SystemPasswordFocusChecker: PasswordFocusChecking, Senda
 
         if requireLockedSession && !isSessionLockedProvider() {
             return .notFocused(.sessionNotLocked, detail: "CGSSessionScreenIsLocked=false")
+        }
+
+        if let override = focusedSecureFieldOverrideForTesting {
+            return override()
         }
 
         let (focusedElement, focusStatus) = Self.copyCurrentFocusedElement()

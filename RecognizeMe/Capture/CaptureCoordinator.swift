@@ -795,6 +795,19 @@ final class CaptureCoordinator {
                 }
             }
         }
+        let resignObs = wsCenter.addObserver(
+            forName: NSWorkspace.sessionDidResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self,
+                      (self.step == .capturing || self.step == .confirmingExternalCamera),
+                      self.phase != .saved else { return }
+                self.cancelCapture(source: "session_resigned_active")
+            }
+        }
+        systemInterruptObservers.append(resignObs)
 
         let dnc = DistributedNotificationCenter.default()
         let lockObs = dnc.addObserver(
@@ -804,7 +817,7 @@ final class CaptureCoordinator {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 // Anchor against WindowServer ground truth so spoofed notifications cannot DoS enrollment.
-                guard LockScreenSessionMonitor.queryCGSessionIsLocked() else { return }
+                guard LockScreenSessionMonitor.queryCGSessionIsLockedOrOffConsole() else { return }
                 guard let self,
                       (self.step == .capturing || self.step == .confirmingExternalCamera),
                       self.phase != .saved else { return }
