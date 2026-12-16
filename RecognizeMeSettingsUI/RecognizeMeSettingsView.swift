@@ -876,7 +876,6 @@ private struct SettingsExternalLinkRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SettingsExternalLinkButtonStyle())
-        .pointerStyle(.link)
         .onHover { hovering in
             isHovered = hovering
         }
