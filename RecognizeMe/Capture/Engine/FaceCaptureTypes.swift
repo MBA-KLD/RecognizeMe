@@ -383,7 +383,6 @@ nonisolated enum CameraDeviceSelector {
     /// `com.apple.cmio.DAL.VDC-4`). Companion `.deskViewCamera` and `.continuityCamera` types remain excluded.
     static let externalCandidateDiscoveryDeviceTypes: [AVCaptureDevice.DeviceType] = [
         .builtInWideAngleCamera,
-        .external,
     ]
 
     private static let appleFirstPartyManufacturers: Set<String> = [
@@ -423,7 +422,7 @@ nonisolated enum CameraDeviceSelector {
         deviceType: AVCaptureDevice.DeviceType,
         plugInBundleID: String?
     ) -> Bool {
-        deviceType == .continuityCamera || plugInBundleID == continuityCapturePlugInBundleID
+        plugInBundleID == continuityCapturePlugInBundleID
     }
 
     /// Matches Apple Silicon H-series built-in ISP camera daemon bundle IDs
@@ -496,7 +495,7 @@ nonisolated enum CameraDeviceSelector {
         modelID: String,
         localizedName: String
     ) -> Bool {
-        if transportType == virtualTransportType || deviceType == .continuityCamera {
+        if transportType == virtualTransportType {
             return true
         }
         if let plugInBundleID {
@@ -632,7 +631,7 @@ nonisolated enum CameraDeviceSelector {
     ) -> Bool {
         guard device.isConnected,
               !device.isSuspended,
-              (device.deviceType == .external || device.deviceType == .builtInWideAngleCamera),
+              device.deviceType == .builtInWideAngleCamera,
               isAppleFirstPartyDisplayIdentity(manufacturer: metadata.manufacturer, modelID: device.modelID),
               !disallowedNonPhysicalTransportTypes.contains(device.transportType),
               let plugInBundleID = metadata.plugInBundleID,
@@ -672,7 +671,7 @@ nonisolated enum CameraDeviceSelector {
     ) -> Bool {
         guard isConnected,
               !isSuspended,
-              (deviceType == .external || deviceType == .builtInWideAngleCamera),
+              deviceType == .builtInWideAngleCamera,
               isAppleFirstPartyDisplayIdentity(manufacturer: manufacturer, modelID: modelID),
               !disallowedNonPhysicalTransportTypes.contains(transportType),
               !hasVirtualName(modelID: modelID, localizedName: localizedName),
@@ -691,7 +690,7 @@ nonisolated enum CameraDeviceSelector {
     static func isUsableExternalCamera(_ device: AVCaptureDevice) -> Bool {
         guard device.isConnected,
               !device.isSuspended,
-              (device.deviceType == .external || device.deviceType == .builtInWideAngleCamera),
+              device.deviceType == .builtInWideAngleCamera,
               physicalExternalTransportTypes.contains(device.transportType) else {
             return false
         }
@@ -705,7 +704,7 @@ nonisolated enum CameraDeviceSelector {
     ) -> Bool {
         guard device.isConnected,
               !device.isSuspended,
-              (device.deviceType == .external || device.deviceType == .builtInWideAngleCamera),
+              device.deviceType == .builtInWideAngleCamera,
               physicalExternalTransportTypes.contains(device.transportType),
               let plugInBundleID = metadata.plugInBundleID else {
             return false
@@ -734,7 +733,7 @@ nonisolated enum CameraDeviceSelector {
     ) -> Bool {
         guard isConnected,
               !isSuspended,
-              (deviceType == .external || deviceType == .builtInWideAngleCamera),
+              deviceType == .builtInWideAngleCamera,
               let plugInBundleID,
               isAllowedExternalPlugIn(
                 bundleID: plugInBundleID,
@@ -1188,7 +1187,7 @@ nonisolated enum CameraDeviceSelector {
         )?.uniqueID
 
         let discovery = AVCaptureDevice.DiscoverySession(
-            deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera, .deskViewCamera],
+            deviceTypes: [.builtInWideAngleCamera],
             mediaType: .video,
             position: .unspecified
         )
