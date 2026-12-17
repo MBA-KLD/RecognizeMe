@@ -153,7 +153,7 @@ struct TutorialView: View {
 }
 
 #Preview("Welcome — Dark") {
-    @Previewable @State var page: TutorialPage = .welcome
+    @State var page: TutorialPage = .welcome
     TutorialView(page: $page)
         .frame(
             width: TutorialLayoutConstants.macWindowWidth,
@@ -163,7 +163,7 @@ struct TutorialView: View {
 }
 
 #Preview("Welcome — Light") {
-    @Previewable @State var page: TutorialPage = .welcome
+    @State var page: TutorialPage = .welcome
     TutorialView(page: $page)
         .frame(
             width: TutorialLayoutConstants.macWindowWidth,
@@ -173,7 +173,7 @@ struct TutorialView: View {
 }
 
 #Preview("How to Set Up — Dark") {
-    @Previewable @State var page: TutorialPage = .howToSetUp
+    @State var page: TutorialPage = .howToSetUp
     TutorialView(page: $page)
         .frame(
             width: TutorialLayoutConstants.macWindowWidth,
