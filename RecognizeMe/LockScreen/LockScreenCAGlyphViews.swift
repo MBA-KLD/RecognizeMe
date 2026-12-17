@@ -302,7 +302,7 @@ final class BiometricGlyphStageNSView: NSView {
     private var lastRenderedIsCoplanar: Bool = false
     private var lastRenderedR0Visible: Bool = false
 
-    private var liveFrameTimer: Timer?
+    nonisolated(unsafe) private var liveFrameTimer: Timer?
     nonisolated(unsafe) private var carouselHoldWakeTimer: Timer?
     private var lastTickMediaTime: CFTimeInterval = 0
     private var carouselElapsedSeconds: TimeInterval = 0
