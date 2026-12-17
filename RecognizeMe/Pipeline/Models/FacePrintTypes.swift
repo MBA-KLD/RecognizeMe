@@ -176,9 +176,9 @@ nonisolated enum CoreMLMultiArrayBuffer {
                         }
                     }
                 }
-            case .float16: write(Float16.self, converting: Float16.init)
-            case .int32: write(Int32.self, converting: Int32.init)
-            case .double: write(Double.self, converting: Double.init)
+            case .float16: write(Float16.self, converting: { Float16($0) })
+            case .int32: write(Int32.self, converting: { Int32($0) })
+            case .double: write(Double.self, converting: { Double($0) })
             default: throw FacePrintProviderError.predictionFailed("Unsupported grayscale input type.")
             }
         }
@@ -199,7 +199,7 @@ nonisolated enum CoreMLMultiArrayBuffer {
                 return array.withUnsafeBytes { bytes in
                     let halves = bytes.bindMemory(to: Float16.self)
                     return Array(unsafeUninitializedCapacity: count) { output, initialized in
-                        for i in 0..<count { output.initializeElement(at: i, to: Float(halves[i])) }
+                        for i in 0..<count { output.initializeElement(at: i, to: Float(Double(halves[i]))) }
                         initialized = count
                     }
                 }
@@ -245,9 +245,9 @@ nonisolated enum CoreMLMultiArrayBuffer {
 
         switch array.dataType {
         case .float32: return unpack(Float.self) { $0 }
-        case .float16: return unpack(Float16.self, converting: Float.init)
-        case .double: return unpack(Double.self, converting: Float.init)
-        case .int32: return unpack(Int32.self, converting: Float.init)
+        case .float16: return unpack(Float16.self) { Float(Double($0)) }
+        case .double: return unpack(Double.self) { Float($0) }
+        case .int32: return unpack(Int32.self) { Float($0) }
         default: return MLShapedArray<Float>(converting: array).scalars
         }
     }
