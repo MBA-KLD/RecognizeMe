@@ -137,6 +137,34 @@ nonisolated enum FacePrintVectorMath {
 /// Shared SIMD-accelerated `MLMultiArray` uint8 grayscale input writer and Float32/Float16/Double reader
 /// used by both `ArcFaceCoreMLProvider` and `AntiSpoofCoreMLProvider`.
 nonisolated enum CoreMLMultiArrayBuffer {
+    static func float16ToFloat32(_ value: Float16) -> Float {
+        let bits = value.bitPattern
+        let sign = UInt32(bits & 0x8000) << 16
+        let exponent = (bits >> 10) & 0x1f
+        let fraction = UInt32(bits & 0x03ff)
+
+        var floatBits: UInt32
+        if exponent == 0 {
+            if fraction == 0 {
+                floatBits = sign
+            } else {
+                var exponentValue = -14
+                var mantissa = fraction
+                while mantissa < 0x400 {
+                    mantissa <<= 1
+                    exponentValue -= 1
+                }
+                mantissa &= 0x3ff
+                floatBits = sign | UInt32(exponentValue + 127) << 23 | mantissa << 13
+            }
+        } else if exponent == 0x1f {
+            floatBits = sign | 0x7f800000 | fraction << 13
+        } else {
+            floatBits = sign | UInt32(exponent + 112) << 23 | fraction << 13
+        }
+        return Float(bitPattern: floatBits)
+    }
+
     static func fillGrayscaleInputArray(_ array: MLMultiArray, pixels: [UInt8], sideLength: Int) throws {
         guard array.count == pixels.count, pixels.count == sideLength * sideLength else {
             throw FacePrintProviderError.predictionFailed("Grayscale input does not match the tensor size.")
@@ -199,7 +227,7 @@ nonisolated enum CoreMLMultiArrayBuffer {
                 return array.withUnsafeBytes { bytes in
                     let halves = bytes.bindMemory(to: Float16.self)
                     return Array(unsafeUninitializedCapacity: count) { output, initialized in
-                        for i in 0..<count { output.initializeElement(at: i, to: Float(Double(halves[i]))) }
+                        for i in 0..<count { output.initializeElement(at: i, to: float16ToFloat32(halves[i])) }
                         initialized = count
                     }
                 }
@@ -245,7 +273,7 @@ nonisolated enum CoreMLMultiArrayBuffer {
 
         switch array.dataType {
         case .float32: return unpack(Float.self) { $0 }
-        case .float16: return unpack(Float16.self) { Float(Double($0)) }
+        case .float16: return unpack(Float16.self) { float16ToFloat32($0) }
         case .double: return unpack(Double.self) { Float($0) }
         case .int32: return unpack(Int32.self) { Float($0) }
         default: return MLShapedArray<Float>(converting: array).scalars
