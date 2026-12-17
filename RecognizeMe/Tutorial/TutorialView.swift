@@ -153,8 +153,7 @@ struct TutorialView: View {
 }
 
 #Preview("Welcome — Dark") {
-    @State var page: TutorialPage = .welcome
-    TutorialView(page: $page)
+    TutorialView(page: .constant(.welcome))
         .frame(
             width: TutorialLayoutConstants.macWindowWidth,
             height: TutorialLayoutConstants.macWindowHeight
@@ -163,8 +162,7 @@ struct TutorialView: View {
 }
 
 #Preview("Welcome — Light") {
-    @State var page: TutorialPage = .welcome
-    TutorialView(page: $page)
+    TutorialView(page: .constant(.welcome))
         .frame(
             width: TutorialLayoutConstants.macWindowWidth,
             height: TutorialLayoutConstants.macWindowHeight
@@ -173,8 +171,7 @@ struct TutorialView: View {
 }
 
 #Preview("How to Set Up — Dark") {
-    @State var page: TutorialPage = .howToSetUp
-    TutorialView(page: $page)
+    TutorialView(page: .constant(.howToSetUp))
         .frame(
             width: TutorialLayoutConstants.macWindowWidth,
             height: TutorialLayoutConstants.macWindowHeight
