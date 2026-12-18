@@ -1256,7 +1256,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
             modelID: "FaceTime HD Camera",
             localizedName: "FaceTime HD Camera"
         ) && !CameraDeviceSelector.isUsableBuiltInCamera(
-            deviceType: .builtInWideAngleCamera,
+            deviceType: .deskViewCamera, // non-wide-angle type; `.external` is macOS 14+
             isConnected: true,
             isSuspended: false,
             transportType: CameraDeviceSelector.builtInTransportType,
@@ -1313,11 +1313,10 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
         "Suspended (clamshell), disconnected, external-typed, non-physical-transport, and virtual-named built-in cameras must be rejected"
     )
 
-    // Continuity Camera detection for diagnostic PII redaction must catch both `.builtInWideAngleCamera`
-    // and `.external` devices backed by `com.apple.cmio.ContinuityCaptureAgent`.
+    // Continuity Camera detection for diagnostic PII redaction keys off the
+    // `com.apple.cmio.ContinuityCaptureAgent` plug-in (`.continuityCamera` is macOS 14+).
     try check(
-        CameraDeviceSelector.isContinuityCamera(deviceType: .builtInWideAngleCamera, plugInBundleID: nil)
-            && CameraDeviceSelector.isContinuityCamera(
+        CameraDeviceSelector.isContinuityCamera(
                 deviceType: .builtInWideAngleCamera,
                 plugInBundleID: "com.apple.cmio.ContinuityCaptureAgent"
             )
@@ -1325,7 +1324,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
                 deviceType: .builtInWideAngleCamera,
                 plugInBundleID: "com.apple.appleh13camerad"
             ),
-        "Continuity Camera classification must detect both deviceType and ContinuityCaptureAgent plug-in"
+        "Continuity Camera classification must detect the ContinuityCaptureAgent plug-in"
     )
 
     // Item 14: Approval identity re-verification compares uniqueID, modelID, and manufacturer.
@@ -1402,7 +1401,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
     )
 
     let discovery = AVCaptureDevice.DiscoverySession(
-        deviceTypes: [.builtInWideAngleCamera, .builtInWideAngleCamera],
+        deviceTypes: [.builtInWideAngleCamera],
         mediaType: .video,
         position: .unspecified
     )
@@ -1412,7 +1411,10 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
             try check(CameraDeviceSelector.isVirtualCamera(dev), "Third-party CMIO plug-in \(bundleID) must be classified as virtual")
             try check(!CameraDeviceSelector.isUsableExternalCamera(dev), "Third-party CMIO plug-in \(bundleID) must be rejected")
         }
-        if dev.deviceType == .builtInWideAngleCamera {
+        if CameraDeviceSelector.isContinuityCamera(
+            deviceType: dev.deviceType,
+            plugInBundleID: CameraDeviceSelector.cmioPlugInBundleID(for: dev.uniqueID)
+        ) {
             try check(!CameraDeviceSelector.isUsableExternalCamera(dev), "Continuity Camera device must be rejected")
         }
     }
