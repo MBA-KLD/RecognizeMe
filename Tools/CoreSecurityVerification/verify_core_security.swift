@@ -820,13 +820,15 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
         ),
         "Screen-capture plug-in must remain rejected even if manufacturer claims Apple Inc."
     )
+    // Ventura port: `.external` (macOS 14+) is not discovered, so Apple display cameras arrive as
+    // `.builtInWideAngleCamera` and must be backed by an approved, Apple-signed external display plug-in.
     try check(
         CameraDeviceSelector.isUsableAppleDisplayCamera(
             deviceType: .builtInWideAngleCamera,
             isConnected: true,
             isSuspended: false,
             transportType: 0x75736220,
-            plugInBundleID: "com.apple.cameracaptured",
+            plugInBundleID: "com.apple.cmio.uvcassistantextension",
             hasValidPluginSignature: true,
             manufacturer: "Apple Inc.",
             modelID: "Apple Display Camera",
@@ -836,13 +838,27 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
             isConnected: true,
             isSuspended: false,
             transportType: 0x75736220,
-            plugInBundleID: "com.apple.cameracaptured",
+            plugInBundleID: "com.apple.cmio.uvcassistantextension",
             hasValidPluginSignature: false,
             manufacturer: "Apple Inc.",
             modelID: "Apple Display Camera",
             localizedName: "Apple Display Camera"
         ),
-        "Apple display camera backed by built-in capture daemon must require valid Apple code signature"
+        "Apple display camera backed by an external display plug-in must require valid Apple code signature"
+    )
+    try check(
+        !CameraDeviceSelector.isUsableAppleDisplayCamera(
+            deviceType: .builtInWideAngleCamera,
+            isConnected: true,
+            isSuspended: false,
+            transportType: 0x75736220,
+            plugInBundleID: "com.apple.cameracaptured",
+            hasValidPluginSignature: true,
+            manufacturer: "Apple Inc.",
+            modelID: "Apple Display Camera",
+            localizedName: "Apple Display Camera"
+        ),
+        "Built-in capture daemon must never classify a .builtInWideAngleCamera device as an Apple display camera"
     )
 
     // Real macOS AVFCapture (`-[AVCaptureDALDevice deviceType]`) reports `.builtInWideAngleCamera`
