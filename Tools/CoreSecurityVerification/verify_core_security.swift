@@ -917,10 +917,10 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
         "Legacy Apple displays (.builtInWideAngleCamera + DAL.VDC-4 over USB/PCI) must classify as usable Apple displays"
     )
     // Studio Display companion Desk View stream shares plug-in, transport, manufacturer, and USB PID,
-    // differentiated only by `.builtInWideAngleCamera` — must be rejected by all three classifiers.
+    // differentiated only by `.deskViewCamera` — must be rejected by all three classifiers.
     try check(
         !CameraDeviceSelector.isUsableBuiltInCamera(
-            deviceType: .builtInWideAngleCamera,
+            deviceType: .deskViewCamera,
             isConnected: true,
             isSuspended: false,
             transportType: 0x75736220,
@@ -929,7 +929,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
             modelID: "UVC Camera VendorID_1452 ProductID_4372",
             localizedName: "Studio Display Desk View Camera"
         ) && !CameraDeviceSelector.isUsableAppleDisplayCamera(
-            deviceType: .builtInWideAngleCamera,
+            deviceType: .deskViewCamera,
             isConnected: true,
             isSuspended: false,
             transportType: 0x75736220,
@@ -939,7 +939,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
             modelID: "UVC Camera VendorID_1452 ProductID_4372",
             localizedName: "Studio Display Desk View Camera"
         ) && !CameraDeviceSelector.isUsableExternalCamera(
-            deviceType: .builtInWideAngleCamera,
+            deviceType: .deskViewCamera,
             isConnected: true,
             isSuspended: false,
             transportType: 0x75736220,
@@ -948,7 +948,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
             modelID: "UVC Camera VendorID_1452 ProductID_4372",
             localizedName: "Studio Display Desk View Camera"
         ),
-        "Studio Display Desk View Camera (.builtInWideAngleCamera) must be rejected by all camera selectors"
+        "Studio Display Desk View Camera (.deskViewCamera) must be rejected by all camera selectors"
     )
     // Busy Thunderbolt wake USB vendor-string fallback ("Unknown" / nil) must still accept known Apple display PIDs,
     // while rejecting explicit third-party vendors, non-display PIDs (including T2 iBridge 34068), and malformed suffixes.
@@ -1713,7 +1713,7 @@ private func testS3EnrollmentCameraSelectionFlow() async throws {
     let studioDeskViewDesc = CameraDeviceSelector.EvaluatedCameraDescriptor(
         payload: studioDeskViewCand,
         uniqueID: studioDeskViewCand.matchIdentity.uniqueID,
-        deviceType: .builtInWideAngleCamera,
+        deviceType: .deskViewCamera,
         isConnected: true,
         isSuspended: false,
         transportType: 0x75736220,
