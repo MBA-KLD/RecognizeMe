@@ -86,7 +86,7 @@ final class RecognizeMeSettingsAppDelegate: NSObject, NSApplicationDelegate, NSW
     private func showSettingsWindow() {
         if let existing = settingsWindow {
             existing.makeKeyAndOrderFront(nil)
-            NSApp.activate()
+            NSApp.activate(ignoringOtherApps: true)
             return
         }
 
@@ -117,6 +117,6 @@ final class RecognizeMeSettingsAppDelegate: NSObject, NSApplicationDelegate, NSW
 
         self.settingsWindow = window
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
     }
 }

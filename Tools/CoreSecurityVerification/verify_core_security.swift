@@ -849,10 +849,9 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
     // (NOT `.external`) for Apple-manufactured USB/PCI display cameras such as Apple Studio Display
     // (`0x05AC:0x1114` / `0x1116` / `0x1118`) and legacy Apple displays (`DAL.VDC-4`).
     try check(
-        CameraDeviceSelector.externalCandidateDiscoveryDeviceTypes == [.builtInWideAngleCamera, .external]
-            && !CameraDeviceSelector.externalCandidateDiscoveryDeviceTypes.contains(.builtInWideAngleCamera)
-            && !CameraDeviceSelector.externalCandidateDiscoveryDeviceTypes.contains(.builtInWideAngleCamera),
-        "External/Apple-display discovery must include both .builtInWideAngleCamera and .external while excluding Desk View and Continuity"
+        CameraDeviceSelector.externalCandidateDiscoveryDeviceTypes == [.builtInWideAngleCamera]
+            && !CameraDeviceSelector.externalCandidateDiscoveryDeviceTypes.contains(.deskViewCamera),
+        "External/Apple-display discovery must use the macOS 13-compatible .builtInWideAngleCamera type while excluding Desk View"
     )
     try check(
         CameraDeviceSelector.isUsableAppleDisplayCamera(

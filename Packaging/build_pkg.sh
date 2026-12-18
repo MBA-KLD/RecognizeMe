@@ -712,6 +712,8 @@ run_xcodebuild() {
     else
         echo "ERROR: xcodebuild failed for scheme '$scheme'. Last 120 lines of build log:" >&2
         tail -n 120 "$log_file" >&2
+        echo "==> Compiler errors for scheme '$scheme':" >&2
+        grep -E '(error|fatal error): ' "$log_file" | sort -u | head -n 60 >&2 || true
         return 1
     fi
 }
