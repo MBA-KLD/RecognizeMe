@@ -514,7 +514,7 @@ feed_xml = "\n".join([
     '<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">',
     "  <channel>",
     "    <title>RecognizeMe Updates</title>",
-    "    <link>https://github.com/RyouDYFZ/RecognizeMe/releases</link>",
+    "    <link>https://github.com/MBA-KLD/RecognizeMe/releases</link>",
     "    <description>EdDSA-signed release updates for RecognizeMe.</description>",
     "    <language>en</language>",
     *rendered_items,
