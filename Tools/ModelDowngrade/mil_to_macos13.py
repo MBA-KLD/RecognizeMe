@@ -251,7 +251,7 @@ def rebuild(mlmodelc: Path) -> tuple[Program, list[str], dict]:
     body = text[body_start:body_start + out_m.start()]
 
     placeholders = {
-        name: Placeholder(shape=tuple(shape), dtype=MIL_TYPES[dtype]) for name, dtype, shape in input_specs
+        name: Placeholder(tuple(shape), dtype=MIL_TYPES[dtype]) for name, dtype, shape in input_specs
     }
     stats = {"source_opset": source_opset, "ops": {}, "consts": 0}
 
