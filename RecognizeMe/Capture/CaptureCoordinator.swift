@@ -532,6 +532,7 @@ final class CaptureCoordinator: ObservableObject {
 
             try? await Task.sleep(for: .seconds(15.0))
             guard self.activeRunID == runID, !Task.isCancelled, self.phase == .saving else { return }
+            NSLog("RecognizeMe: enrollment saving watchdog fired after 15 s without completion")
             self.transitionToFailure(.sessionInterrupted)
         }
     }
@@ -658,6 +659,7 @@ final class CaptureCoordinator: ObservableObject {
     }
 
     private func transitionToFailure(_ reason: EnrollmentFailureReason, playErrorSound: Bool = true) {
+        NSLog("RecognizeMe: enrollment failed: %@ (phase=%@)", reason.diagnosticName, String(describing: phase))
         let shouldRetractNotch = isNotchExpanded || isNotchContentVisible
         let runID = UUID()
         activeRunID = runID
