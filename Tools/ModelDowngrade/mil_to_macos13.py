@@ -253,7 +253,8 @@ def rebuild(mlmodelc: Path) -> tuple[Program, list[str], dict]:
     placeholders = {
         name: Placeholder(tuple(shape), dtype=MIL_TYPES[dtype]) for name, dtype, shape in input_specs
     }
-    stats = {"source_opset": source_opset, "ops": {}, "consts": 0}
+    stats = {"source_opset": source_opset, "ops": {}, "consts": 0, "const_dtype_casts": []}
+    const_values: dict[str, np.ndarray] = {}
 
     prog = Program()
     with Function(placeholders, opset_version=ct.target.iOS16) as func:
@@ -278,17 +279,37 @@ def rebuild(mlmodelc: Path) -> tuple[Program, list[str], dict]:
                 vcur.pos = val_m.end()
                 value, _, _ = parse_value(vcur, weights)
                 env[var_name] = mb.const(val=value, name=var_name)
+                if isinstance(value, np.ndarray) or isinstance(value, np.generic):
+                    const_values[var_name] = np.asarray(value)
                 stats["consts"] += 1
                 continue
 
             builder = getattr(mb, op, None)
             if builder is None:
                 raise ValueError(f"op {op!r} is not available in coremltools MIL builder")
-            kwargs = {}
-            for key, ref in parse_args(args_text).items():
-                kwargs[key] = [env[r] for r in ref] if isinstance(ref, list) else env[ref]
+            refs = parse_args(args_text)
+            kwargs = {key: ([env[r] for r in ref] if isinstance(ref, list) else env[ref]) for key, ref in refs.items()}
             # Name each op after its output variable so model I/O names (e.g. `faceprint`) are kept.
-            result = builder(**kwargs, name=var_name)
+            try:
+                result = builder(**kwargs, name=var_name)
+            except ValueError as err:
+                # Newer opsets accept mixed-precision constant parameters (e.g. fp32 PReLU alpha with
+                # fp16 x) that `ios16` rejects. Store such constants in x's dtype, which is the precision
+                # the runtime computes them in anyway, and retry once.
+                if "same data type" not in str(err) or "x" not in kwargs:
+                    raise
+                target = types.nptype_from_builtin(kwargs["x"].dtype)
+                for key, ref in refs.items():
+                    if key == "x" or isinstance(ref, list) or ref not in const_values:
+                        continue
+                    val = const_values[ref]
+                    if np.issubdtype(val.dtype, np.floating) and val.dtype != target:
+                        cast_name = f"{ref}_as_{np.dtype(target).name}"
+                        if cast_name not in env:
+                            env[cast_name] = mb.const(val=val.astype(target), name=cast_name)
+                            stats["const_dtype_casts"].append(f"{op}.{key}:{ref} {val.dtype}->{np.dtype(target).name}")
+                        kwargs[key] = env[cast_name]
+                result = builder(**kwargs, name=var_name)
             if isinstance(result, (list, tuple)):
                 raise ValueError(f"multi-output op {op!r} is not supported by this tool")
             env[var_name] = result
