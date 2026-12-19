@@ -29,24 +29,24 @@
 
     ],
     "author" : "RecognizeMe (converted from minchul\/cvlface_adaface_ir50_webface4m, MIT code + WebFace4M research weights)",
-    "specificationVersion" : 9,
-    "storagePrecision" : "Mixed (Float16, Float32)",
+    "specificationVersion" : 7,
+    "storagePrecision" : "Float16",
     "mlProgramOperationTypeHistogram" : {
-      "Ios18.linear" : 1,
-      "Ios18.batchNorm" : 25,
-      "Ios18.conv" : 52,
-      "Ios18.sub" : 1,
-      "Ios18.clip" : 2,
-      "Ios18.maxPool" : 21,
-      "Ios18.add" : 25,
-      "Ios18.realDiv" : 1,
-      "Ios18.prelu" : 25,
+      "Ios16.cast" : 3,
+      "Ios16.mul" : 5,
+      "Ios16.prelu" : 25,
+      "Ios16.sub" : 1,
+      "Ios16.sqrt" : 1,
+      "Ios16.maxPool" : 21,
+      "Ios16.linear" : 1,
+      "Ios16.add" : 25,
+      "Ios16.conv" : 52,
       "Tile" : 1,
-      "Ios18.cast" : 3,
+      "Ios16.clip" : 2,
       "Ios16.reduceSum" : 1,
-      "Ios18.reshape" : 1,
-      "Ios18.sqrt" : 1,
-      "Ios18.mul" : 5
+      "Ios16.realDiv" : 1,
+      "Ios16.batchNorm" : 25,
+      "Ios16.reshape" : 1
     },
     "computePrecision" : "Mixed (Float16, Float32, Int32)",
     "stateSchema" : [
@@ -54,12 +54,12 @@
     ],
     "isUpdatable" : "0",
     "availability" : {
-      "macOS" : "15.0",
-      "tvOS" : "18.0",
-      "visionOS" : "2.0",
-      "watchOS" : "11.0",
-      "iOS" : "18.0",
-      "macCatalyst" : "18.0"
+      "macOS" : "13.0",
+      "tvOS" : "16.0",
+      "visionOS" : "1.0",
+      "watchOS" : "9.0",
+      "iOS" : "16.0",
+      "macCatalyst" : "16.0"
     },
     "modelType" : {
       "name" : "MLModelType_mlProgram"
@@ -78,6 +78,7 @@
     ],
     "userDefinedMetadata" : {
       "com.github.apple.coremltools.conversion_date" : "2026-11-29",
+      "com.recognizeme.downgraded_from_opset" : "ios18",
       "com.github.apple.coremltools.source" : "torch==2.15.0",
       "com.github.apple.coremltools.version" : "9.0",
       "com.github.apple.coremltools.source_dialect" : "TorchScript"

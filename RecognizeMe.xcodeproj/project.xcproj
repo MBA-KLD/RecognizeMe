@@ -71,7 +71,7 @@
     { "path": "Resources/Sounds", "type": "folder", "target-membership": [ "RecognizeMe/resources" ] },
     { "path": "Resources/Models", "type": "folder", "target-membership": [ "RecognizeMe/resources" ] },
     { "path": "Resources/Licenses", "type": "folder", "target-membership": [ "RecognizeMe/resources" ] },
-    { "path": "Models/AntiSpoofLiveness/AntiSpoofLiveness.mlpackage", "type": "folder.mlpackage", "target-membership": [ "RecognizeMe/resources" ] },
+    { "path": "Models/AntiSpoofLivenessMacOS13/AntiSpoofLiveness.mlpackage", "type": "folder.mlpackage", "target-membership": [ "RecognizeMe/resources" ] },
     {
       "path": "Models/AntiSpoofLiveness/manifest.json",
       "type": "text.json",
@@ -107,6 +107,10 @@
             "$(SRCROOT)/Models/AntiSpoofLiveness/AntiSpoofLiveness.mlpackage/executorch_debug_handle_mapping.json",
             "$(SRCROOT)/Models/AntiSpoofLiveness/AntiSpoofLiveness.mlpackage/Data/com.apple.CoreML/model.mlmodel",
             "$(SRCROOT)/Models/AntiSpoofLiveness/AntiSpoofLiveness.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
+            "$(SRCROOT)/Models/AntiSpoofLivenessMacOS13/checksums.sha256",
+            "$(SRCROOT)/Models/AntiSpoofLivenessMacOS13/AntiSpoofLiveness.mlpackage/Manifest.json",
+            "$(SRCROOT)/Models/AntiSpoofLivenessMacOS13/AntiSpoofLiveness.mlpackage/Data/com.apple.CoreML/model.mlmodel",
+            "$(SRCROOT)/Models/AntiSpoofLivenessMacOS13/AntiSpoofLiveness.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
           ],
           "output-paths": [
             "$(DERIVED_FILE_DIR)/antispoof_model_verified.stamp",

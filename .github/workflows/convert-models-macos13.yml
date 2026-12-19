@@ -5,11 +5,6 @@ name: Convert CoreML models for macOS 13
 # against the originals. Produces the converted models as an artifact for review/commit.
 
 on:
-  push:
-    branches: [port/ventura-intel]
-    paths:
-      - Tools/ModelDowngrade/**
-      - .github/workflows/convert-models-macos13.yml
   workflow_dispatch:
 
 permissions:

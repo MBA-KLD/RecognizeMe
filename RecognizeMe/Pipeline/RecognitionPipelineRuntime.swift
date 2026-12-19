@@ -175,7 +175,11 @@ nonisolated final class LazyRuntimeEnrollmentConsumer: FaceEnrollmentSampleConsu
         let runtime = self.runtime
         let target = self.target()
         return await Task.detached(priority: .userInitiated) {
-            guard let session = try? runtime.makeEnrollmentSession() else {
+            let session: EnrollmentSession
+            do {
+                session = try runtime.makeEnrollmentSession()
+            } catch {
+                NSLog("RecognizeMe: enrollment session unavailable (FacePrint model load failed): %@", String(describing: error))
                 return false
             }
             return await session.consumeEnrollmentBatch(batch, target: target)

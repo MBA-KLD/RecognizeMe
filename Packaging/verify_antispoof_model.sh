@@ -25,6 +25,39 @@ if [ ! -f "$MANIFEST_PATH" ]; then
     exit 1
 fi
 
+# The app bundles a macOS 13 rebuild of the pinned model (same weights, ios16 opset; see
+# Tools/ModelDowngrade). Verify it against its pinned per-file SHA-256 list as well.
+MACOS13_DIR="$ROOT/Models/AntiSpoofLivenessMacOS13"
+/usr/bin/python3 - "$MACOS13_DIR" <<'PY'
+import hashlib
+import sys
+from pathlib import Path
+
+base = Path(sys.argv[1])
+listing = base / "checksums.sha256"
+if not listing.is_file():
+    sys.exit(f"error: missing {listing}")
+expected = {}
+for line in listing.read_text(encoding="utf-8").splitlines():
+    if line.strip():
+        digest, rel = line.split(None, 1)
+        expected[rel.strip().lstrip("*")] = digest.lower()
+pkg = base / "AntiSpoofLiveness.mlpackage"
+actual_files = sorted(
+    p.relative_to(base).as_posix() for p in pkg.rglob("*") if p.is_file() and p.name != ".DS_Store"
+)
+if sorted(expected) != actual_files:
+    sys.exit(f"error: macOS 13 AntiSpoofLiveness file set mismatch: expected {sorted(expected)}, found {actual_files}")
+for rel, digest in expected.items():
+    data = (base / rel).read_bytes()
+    if data.startswith(b"version https://git-lfs.github.com/spec/v1"):
+        sys.exit(f"error: '{rel}' is an un-fetched Git LFS pointer. Run: git lfs pull")
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != digest:
+        sys.exit(f"error: macOS 13 AntiSpoofLiveness SHA-256 mismatch for '{rel}': expected {digest}, actual {actual}")
+print(f"Verified macOS 13 AntiSpoofLiveness rebuild ({len(expected)} files)")
+PY
+
 /usr/bin/python3 - "$SUBMODULE_DIR" "$MANIFEST_PATH" "$STAMP_OUT" <<'PY'
 import hashlib
 import json

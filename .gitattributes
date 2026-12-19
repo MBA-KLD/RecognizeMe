@@ -1,2 +1,5 @@
 # Track bundled CoreML model binary weights via Git LFS
 Resources/Models/**/*.bin filter=lfs diff=lfs merge=lfs -text
+
+# macOS 13 rebuild of the AntiSpoofLiveness model (see Tools/ModelDowngrade)
+Models/AntiSpoofLivenessMacOS13/**/*.bin filter=lfs diff=lfs merge=lfs -text
