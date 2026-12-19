@@ -13,7 +13,6 @@
 //
 
 import Foundation
-import Synchronization
 
 /// Explicit locale override used only by SwiftUI previews and `RECOGNIZEME_LOCALE`
 /// verification scenarios. Normal runtime uses `nil` to follow macOS system language.
@@ -77,7 +76,7 @@ nonisolated enum L10n {
         var seen = Set<String>()
         return bundle.localizations.filter { $0 != "Base" && seen.insert($0).inserted }
     }()
-    private static let cachedPreferredLocale = Mutex<Locale?>(nil)
+    private static let cachedPreferredLocale = RecognizeMeMutex<Locale?>(nil)
     private static let localeChangeObserverInstalled: Bool = {
         NotificationCenter.default.addObserver(
             forName: NSLocale.currentLocaleDidChangeNotification,

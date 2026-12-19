@@ -26,7 +26,6 @@ import AVFoundation
 import CoreGraphics
 import Foundation
 import QuartzCore
-import Synchronization
 
 // MARK: - Lighting Signal Provenance & Turn-Off Reasons
 
@@ -445,7 +444,7 @@ private nonisolated final class SystemEdgeLightKVOObserver: NSObject, @unchecked
         return ptr
     }()
     private let handler: @MainActor @Sendable (Bool) -> Void
-    private let observingState = Mutex<Bool>(false)
+    private let observingState = RecognizeMeMutex<Bool>(false)
 
     init(handler: @escaping @MainActor @Sendable (Bool) -> Void) {
         self.handler = handler

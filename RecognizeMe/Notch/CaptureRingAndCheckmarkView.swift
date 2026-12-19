@@ -437,7 +437,11 @@ nonisolated struct UnifiedRingGlassShape: Shape {
                 combined = stroked
                 hasAny = true
             } else if requiresUnion {
-                combined = combined.union(stroked)
+                if #available(macOS 14, *) {
+                    combined = combined.union(stroked)
+                } else {
+                    combined.addPath(stroked)
+                }
             } else {
                 combined.addPath(stroked)
             }
@@ -633,7 +637,7 @@ struct CaptureCheckmarkView: View {
                 applyVisibility(true, animated: true)
             }
         }
-        .onChange(of: shouldShow) { _, newValue in
+        .onChange(of: shouldShow) { newValue in
             if newValue {
                 isMounted = true
                 // Yield one runloop turn so SwiftUI commits the initial (0, blur 10, opacity 0)

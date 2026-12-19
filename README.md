@@ -18,11 +18,11 @@
   </p>
 </div>
 
-RecognizeMe is a local lock-screen face recognition app for Apple Silicon Macs.
+RecognizeMe is a local lock-screen face recognition app for Intel and Apple Silicon Macs.
 
 ## Installation
 
-You can download the latest `.pkg` installer from the [Releases page](https://github.com/RyouDYFZ/RecognizeMe/releases).
+You can download the latest `.pkg` installer from the [Releases page](https://github.com/MBA-KLD/RecognizeMe/releases).
 
 The installer places two bundles on your Mac:
 
@@ -39,7 +39,7 @@ spctl -a -vv /Applications/RecognizeMe.app
 
 ## System Requirements
 
-RecognizeMe requires an Apple Silicon Mac running **macOS 15 or later**. A built-in camera (or Apple external display camera) is preferred; Macs without one can use a supported physical external camera after an in-app confirmation.
+RecognizeMe requires a Mac with an **Intel or Apple Silicon processor running macOS 13 Ventura or later**. The release package contains native `arm64` and `x86_64` binaries. A built-in camera (or Apple external display camera) is preferred; Macs without one can use a supported physical external camera after an in-app confirmation.
 
 macOS 26+ uses Liquid Glass styling for the enrollment ring and setup buttons; macOS 15 uses a matching translucent fallback.
 
@@ -214,7 +214,7 @@ git lfs pull
 git submodule update --init --recursive
 ```
 
-`RecognizeMe.xcodeproj/project.xcproj` uses the Xcode 27 JSON project format and macOS 26/27 SDK APIs, so building locally requires Xcode 27+.
+`RecognizeMe.xcodeproj/project.xcproj` uses the Xcode 27 JSON project format. Building locally requires Xcode 27+ and the macOS 26 SDK.
 
 ```bash
 xcodebuild -project RecognizeMe.xcodeproj -scheme RecognizeMe -configuration Release build

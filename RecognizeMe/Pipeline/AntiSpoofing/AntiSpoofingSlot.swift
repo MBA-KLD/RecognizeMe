@@ -21,7 +21,6 @@
 
 import CoreGraphics
 import Foundation
-import Synchronization
 
 /// Zero-image per-frame scalar diagnostics (dimensions, luminance, sharpness, macOS video effects).
 nonisolated struct AntiSpoofFrameDiagnostics: Equatable, Sendable {
@@ -141,7 +140,7 @@ nonisolated final class AntiSpoofingEvaluator: Sendable {
     private let modelProvider: (any AntiSpoofingModelProvider)?
     private let auditLogURL: URL
 
-    private let state = Mutex<EvaluatorState>(EvaluatorState())
+    private let state = RecognizeMeMutex<EvaluatorState>(EvaluatorState())
 
     init(
         configuration: LivenessQuorumConfiguration? = nil,

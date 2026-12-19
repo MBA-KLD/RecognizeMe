@@ -11,12 +11,11 @@
 import Darwin
 import Foundation
 import Security
-import Synchronization
 
 // MARK: - Thread-Safe Cached ISO-8601 Date Formatting
 
 nonisolated enum RecognizeMeDateFormatting {
-    private static let formatter = Mutex<ISO8601DateFormatter>(ISO8601DateFormatter())
+    private static let formatter = RecognizeMeMutex<ISO8601DateFormatter>(ISO8601DateFormatter())
 
     static func iso8601String(from date: Date = Date()) -> String {
         formatter.withLock { $0.string(from: date) }
@@ -142,8 +141,8 @@ nonisolated final class SystemRecognizeMeKeychainBackend: RecognizeMeKeychainBac
         let account: String
     }
 
-    private let cachedDataProtectionSupport = Mutex<Bool?>(nil)
-    private let cleanedLegacyKeys = Mutex<Set<ItemKey>>([])
+    private let cachedDataProtectionSupport = RecognizeMeMutex<Bool?>(nil)
+    private let cleanedLegacyKeys = RecognizeMeMutex<Set<ItemKey>>([])
 
     private init() {}
 
@@ -478,7 +477,7 @@ nonisolated struct KeychainMigrationMarkerRecord: Codable, Equatable, Sendable {
 ///      Keychain write so no half-migrated state can pass, leaves the marker unwritten, and lets downstream
 ///      reads observe "no record" (`errSecItemNotFound`) -> manual unlock required.
 nonisolated enum RecognizeMeKeychainLegacyMigrator {
-    private static let migrationLock = Mutex<Void>(())
+    private static let migrationLock = RecognizeMeMutex<Void>(())
     private static let maxMarkerFileBytes: Int = 16 * 1024
 
     static func hasCompletedMigration(markerFileURL: URL) -> Bool {

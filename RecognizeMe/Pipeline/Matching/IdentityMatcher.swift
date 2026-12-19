@@ -14,7 +14,6 @@
 
 import CoreGraphics
 import Foundation
-import Synchronization
 import Vision
 
 /// Independent conclusion emitted by the Matching module (NO calibrated floating-point probability!).
@@ -78,7 +77,7 @@ nonisolated final class IdentityMatcher: Sendable {
     private let enableApproachSettleFrame: Bool
     private let approachAbsenceSettleThresholdSeconds: TimeInterval
 
-    private let state: Mutex<MatchState>
+    private let state: RecognizeMeMutex<MatchState>
 
     init(
         provider: any FacePrintModelProvider,
@@ -104,7 +103,7 @@ nonisolated final class IdentityMatcher: Sendable {
         self.approachAbsenceSettleThresholdSeconds = max(0.0, approachAbsenceSettleThresholdSeconds)
         let cleanSpan = (minFaceSpanRatio.isFinite && minFaceSpanRatio > 0.0) ? minFaceSpanRatio : 0.0
         let cleanConf = (minDetectionConfidence.isFinite && minDetectionConfidence > 0.0) ? minDetectionConfidence : 0.0
-        self.state = Mutex<MatchState>(
+        self.state = RecognizeMeMutex<MatchState>(
             MatchState(
                 minFaceSpanRatio: cleanSpan,
                 minDetectionConfidence: cleanConf

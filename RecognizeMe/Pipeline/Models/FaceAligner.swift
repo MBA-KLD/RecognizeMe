@@ -17,7 +17,6 @@
 import CoreGraphics
 import CoreImage
 import Foundation
-import Synchronization
 import Vision
 
 /// Outcome of Stage-1/Stage-2 primary face detection in `FaceAligner`.
@@ -60,7 +59,7 @@ nonisolated final class FaceAligner: @unchecked Sendable {
     private static let grayColorSpace: CGColorSpace = CGColorSpaceCreateDeviceGray()
 
     private let ciContext: CIContext
-    private let visionRequests = Mutex<VisionRequests>(VisionRequests())
+    private let visionRequests = RecognizeMeMutex<VisionRequests>(VisionRequests())
 
     init() {
         self.ciContext = CIContext(options: [

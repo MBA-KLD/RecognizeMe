@@ -22,7 +22,6 @@ import CoreMedia
 import CoreVideo
 import Foundation
 import QuartzCore
-import Synchronization
 
 nonisolated enum LockScreenCameraFeedError: Error, Equatable, Sendable {
     case permissionNotAuthorized
@@ -129,7 +128,7 @@ nonisolated final class LockScreenCameraFeed: NSObject, LockScreenCameraFeeding,
         let device: AVCaptureDevice?
     }
 
-    private let state = Mutex<FeedState>(FeedState())
+    private let state = RecognizeMeMutex<FeedState>(FeedState())
 
     init(
         minFrameIntervalSeconds: TimeInterval = 0.10,

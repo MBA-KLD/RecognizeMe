@@ -16,6 +16,7 @@ echo "Using signing identity: $SIGN_ID"
 SOURCES=(
   "$ROOT/RecognizeMe/Tutorial/CAPackageBridge.swift"
   "$ROOT/RecognizeMe/Notch/NotchPanelShape.swift"
+  "$ROOT/RecognizeMeShared/RecognizeMeMutex.swift"
   "$ROOT/RecognizeMeShared/SharedUtilities.swift"
   "$ROOT/RecognizeMeShared/Localization.swift"
   "$ROOT/RecognizeMeShared/UniformCubicBSpline.swift"
@@ -74,7 +75,7 @@ build_bundle() {
     -enable-upcoming-feature MemberImportVisibility
     -enable-upcoming-feature InferIsolatedConformances
     -enable-upcoming-feature NonisolatedNonsendingByDefault
-    -target arm64-apple-macos15.0
+    -target arm64-apple-macos13.0
     -framework AppKit
     -framework AVFoundation
     -framework AudioToolbox
@@ -117,7 +118,7 @@ build_bundle() {
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
-    <string>15.0</string>
+    <string>13.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSPrincipalClass</key>

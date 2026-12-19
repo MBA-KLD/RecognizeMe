@@ -30,7 +30,6 @@ import Foundation
 import ImageIO
 import QuartzCore
 import Security
-import Synchronization
 import Vision
 
 // MARK: - Minimal Test Mocks for Password Injector Verification
@@ -4258,7 +4257,7 @@ private struct UnlockGateVerificationRunner {
         let logURL = dir.appendingPathComponent("events.jsonl")
         let backend = InMemoryKeychainBackend()
         let store = KeychainLockoutStateStore(backend: backend)
-        let migration = Mutex(KeychainLegacyMigrationOutcome.failed(failedItemCount: 1))
+        let migration = RecognizeMeMutex(KeychainLegacyMigrationOutcome.failed(failedItemCount: 1))
         var passwordConfirmation: @MainActor () async -> Bool = { true }
         func makeAgent(timeout: TimeInterval) -> LockScreenUnlockAgent {
             let adjudicator = UnlockAdjudicator(
@@ -5117,7 +5116,7 @@ private struct UnlockGateVerificationRunner {
                 wallClockEpochProvider: { sessionBox.nowEpoch }
             )
             // First 2 control-access reads return transient `postEventAccess: false` before WindowServer settles.
-            let controlReads = Mutex<Int>(0)
+            let controlReads = RecognizeMeMutex<Int>(0)
             let settlingPerms = AgentSystemPermissions(
                 cameraAuthorizationProvider: { .authorized },
                 controlAccessProvider: {

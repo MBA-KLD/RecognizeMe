@@ -15,7 +15,6 @@
 import AudioToolbox
 import AVFoundation
 import Foundation
-import Synchronization
 
 /// Shared non-isolated CoreAudio playback worker used by both `SoundEffectPlayer` and `LockScreenSoundFeedback`
 /// so `AVAudioPlayer` setup and `AudioDeviceStart` never stall `@MainActor`.
@@ -26,7 +25,7 @@ nonisolated final class QueuedAudioEffectBackend: @unchecked Sendable {
     }
 
     private let queue: DispatchQueue
-    private let state = Mutex<CounterState>(CounterState())
+    private let state = RecognizeMeMutex<CounterState>(CounterState())
     private var players: [String: AVAudioPlayer] = [:]
 
     init(queueLabel: String) {

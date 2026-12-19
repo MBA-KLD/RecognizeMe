@@ -17,14 +17,13 @@
 //
 
 import AppKit
-import Observation
+import Combine
 import SwiftUI
 
 @MainActor
-@Observable
-final class SettingsLayoutState {
-    var isInnerScrollDisabled: Bool
-    @ObservationIgnored var onMeasuredHeightChange: ((CGFloat) -> Void)?
+final class SettingsLayoutState: ObservableObject {
+    @Published var isInnerScrollDisabled: Bool
+    var onMeasuredHeightChange: ((CGFloat) -> Void)?
 
     init(isInnerScrollDisabled: Bool = true) {
         self.isInnerScrollDisabled = isInnerScrollDisabled
@@ -32,8 +31,8 @@ final class SettingsLayoutState {
 }
 
 struct RecognizeMeSettingsView: View {
-    @Bindable var model: SettingsViewModel
-    let layoutState: SettingsLayoutState
+    @ObservedObject var model: SettingsViewModel
+    @ObservedObject var layoutState: SettingsLayoutState
 
     private var pendingDeleteFace: EnrolledFaceSlotSnapshot? {
         if case .deleteFace(let face) = model.pendingConfirmation {
@@ -56,9 +55,7 @@ struct RecognizeMeSettingsView: View {
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .scrollDisabled(layoutState.isInnerScrollDisabled)
-        .onScrollGeometryChange(for: CGFloat.self) { geo in
-            geo.contentSize.height
-        } action: { _, newHeight in
+        .onScrollContentHeightChange { newHeight in
             layoutState.onMeasuredHeightChange?(newHeight)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -145,7 +142,7 @@ struct RecognizeMeSettingsView: View {
 // MARK: - Section 0: Post-Update / Recovery Activation Notice
 
 private struct ActivationNoticeSectionView: View {
-    let model: SettingsViewModel
+    @ObservedObject var model: SettingsViewModel
     let notice: SettingsViewModel.ActivationNotice
     let message: String
 
@@ -194,7 +191,7 @@ private struct ActivationNoticeSectionView: View {
 // MARK: - Section 1: Password
 
 private struct PasswordSectionView: View {
-    let model: SettingsViewModel
+    @ObservedObject var model: SettingsViewModel
 
     private var passwordRowDescription: String {
         if model.hasEscrowedSecret {
@@ -246,7 +243,7 @@ private struct PasswordSectionView: View {
 // MARK: - Section 2: Face Recognition
 
 private struct FaceRecognitionSectionView: View {
-    @Bindable var model: SettingsViewModel
+    @ObservedObject var model: SettingsViewModel
 
     private var faceSectionSubtitle: String {
         if model.enrolledCount > RecognizeMeSharedPaths.maxEnrolledFaces {
@@ -493,7 +490,7 @@ private struct FaceRecognitionSectionView: View {
 // MARK: - Section 3: Security & Permissions
 
 private struct SecurityPermissionsSectionView: View {
-    @Bindable var model: SettingsViewModel
+    @ObservedObject var model: SettingsViewModel
 
     var body: some View {
         Section {
@@ -634,7 +631,7 @@ private struct SecurityPermissionsSectionView: View {
 // MARK: - Section 4: About & Footer
 
 private struct AboutSectionView: View {
-    let model: SettingsViewModel
+    @ObservedObject var model: SettingsViewModel
 
     var body: some View {
         Section {
@@ -689,7 +686,7 @@ private struct AboutSectionView: View {
 }
 
 private struct SettingsFooterView: View {
-    let model: SettingsViewModel
+    @ObservedObject var model: SettingsViewModel
 
     private var actionButtons: some View {
         HStack(spacing: 8) {
@@ -879,7 +876,6 @@ private struct SettingsExternalLinkRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SettingsExternalLinkButtonStyle())
-        .pointerStyle(.link)
         .onHover { hovering in
             isHovered = hovering
         }

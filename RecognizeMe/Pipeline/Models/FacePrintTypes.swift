@@ -12,7 +12,6 @@ import Accelerate
 import CoreGraphics
 import CoreML
 import Foundation
-import Synchronization
 
 /// Single-channel 8-bit grayscale square image (`[1, 1, side, side]`) aligned for FacePrint inference.
 nonisolated struct GrayscaleFaceCrop: Sendable {
@@ -138,6 +137,57 @@ nonisolated enum FacePrintVectorMath {
 /// Shared SIMD-accelerated `MLMultiArray` uint8 grayscale input writer and Float32/Float16/Double reader
 /// used by both `ArcFaceCoreMLProvider` and `AntiSpoofCoreMLProvider`.
 nonisolated enum CoreMLMultiArrayBuffer {
+    static func float16ToFloat32(_ bits: UInt16) -> Float {
+        let sign = UInt32(bits & 0x8000) << 16
+        let exponent = (bits >> 10) & 0x1f
+        let fraction = UInt32(bits & 0x03ff)
+
+        var floatBits: UInt32
+        if exponent == 0 {
+            if fraction == 0 {
+                floatBits = sign
+            } else {
+                var exponentValue = -14
+                var mantissa = fraction
+                while mantissa < 0x400 {
+                    mantissa <<= 1
+                    exponentValue -= 1
+                }
+                mantissa &= 0x3ff
+                floatBits = sign | UInt32(exponentValue + 127) << 23 | mantissa << 13
+            }
+        } else if exponent == 0x1f {
+            floatBits = sign | 0x7f800000 | fraction << 13
+        } else {
+            floatBits = sign | UInt32(exponent + 112) << 23 | fraction << 13
+        }
+        return Float(bitPattern: floatBits)
+    }
+
+    static func float32ToFloat16Bits(_ value: Float) -> UInt16 {
+        let floatBits = value.bitPattern
+        let sign = UInt16((floatBits >> 16) & 0x8000)
+        let exponent = Int32((floatBits >> 23) & 0xff) - 127
+        let fraction = floatBits & 0x007fffff
+
+        if exponent > 15 {
+            if exponent == 128 && fraction != 0 {
+                return sign | 0x7e00
+            }
+            return sign | 0x7c00
+        }
+        if exponent >= -14 {
+            let rounded = ((fraction + 0x00001000) >> 13) & 0x03ff
+            return sign | UInt16(((exponent + 15) << 10) & 0x7c00) | UInt16(rounded)
+        }
+        if exponent >= -24 {
+            let mantissa = (fraction | 0x00800000) >> UInt32(-exponent - 1)
+            let rounded = (mantissa + 0x00001000) >> 13
+            return sign | UInt16(rounded)
+        }
+        return sign
+    }
+
     static func fillGrayscaleInputArray(_ array: MLMultiArray, pixels: [UInt8], sideLength: Int) throws {
         guard array.count == pixels.count, pixels.count == sideLength * sideLength else {
             throw FacePrintProviderError.predictionFailed("Grayscale input does not match the tensor size.")
@@ -177,9 +227,9 @@ nonisolated enum CoreMLMultiArrayBuffer {
                         }
                     }
                 }
-            case .float16: write(Float16.self, converting: Float16.init)
-            case .int32: write(Int32.self, converting: Int32.init)
-            case .double: write(Double.self, converting: Double.init)
+            case .float16: write(UInt16.self, converting: { float32ToFloat16Bits(Float($0)) })
+            case .int32: write(Int32.self, converting: { Int32($0) })
+            case .double: write(Double.self, converting: { Double($0) })
             default: throw FacePrintProviderError.predictionFailed("Unsupported grayscale input type.")
             }
         }
@@ -198,9 +248,9 @@ nonisolated enum CoreMLMultiArrayBuffer {
                 return array.withUnsafeBytes { Array($0.bindMemory(to: Float.self).prefix(count)) }
             case .float16:
                 return array.withUnsafeBytes { bytes in
-                    let halves = bytes.bindMemory(to: Float16.self)
+                    let halves = bytes.bindMemory(to: UInt16.self)
                     return Array(unsafeUninitializedCapacity: count) { output, initialized in
-                        for i in 0..<count { output.initializeElement(at: i, to: Float(halves[i])) }
+                        for i in 0..<count { output.initializeElement(at: i, to: float16ToFloat32(halves[i])) }
                         initialized = count
                     }
                 }
@@ -246,9 +296,9 @@ nonisolated enum CoreMLMultiArrayBuffer {
 
         switch array.dataType {
         case .float32: return unpack(Float.self) { $0 }
-        case .float16: return unpack(Float16.self, converting: Float.init)
-        case .double: return unpack(Double.self, converting: Float.init)
-        case .int32: return unpack(Int32.self, converting: Float.init)
+        case .float16: return unpack(UInt16.self) { float16ToFloat32($0) }
+        case .double: return unpack(Double.self) { Float($0) }
+        case .int32: return unpack(Int32.self) { Float($0) }
         default: return MLShapedArray<Float>(converting: array).scalars
         }
     }
@@ -274,7 +324,7 @@ nonisolated final class GrayscaleCoreMLModelRunner: @unchecked Sendable {
     let inputSideLength: Int
     private let inputFeatureName: String
     private let inputDataType: MLMultiArrayDataType
-    private let buffers: Mutex<InferenceBuffers>
+    private let buffers: RecognizeMeMutex<InferenceBuffers>
 
     static func loadModel(at url: URL, computeUnits: MLComputeUnits) throws -> MLModel {
         let config = MLModelConfiguration()
@@ -306,7 +356,7 @@ nonisolated final class GrayscaleCoreMLModelRunner: @unchecked Sendable {
         let provider = try MLDictionaryFeatureProvider(dictionary: [
             inputFeatureName: MLFeatureValue(multiArray: arr),
         ])
-        self.buffers = Mutex(InferenceBuffers(inputArray: arr, featureProvider: provider))
+        self.buffers = RecognizeMeMutex(InferenceBuffers(inputArray: arr, featureProvider: provider))
     }
 
     func predict(grayscalePixels: [UInt8]) throws -> MLFeatureProvider {

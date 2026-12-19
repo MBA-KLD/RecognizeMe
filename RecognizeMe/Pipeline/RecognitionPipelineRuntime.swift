@@ -19,13 +19,12 @@
 
 import CoreML
 import Foundation
-import Synchronization
 
 nonisolated final class RecognitionPipelineRuntime: Sendable {
     /// Each resource has its own lock so the two networks can load in parallel. A failed
     /// construction leaves the slot empty for the next request.
     private final class LazyResource<Value: Sendable>: Sendable {
-        private let value = Mutex<Value?>(nil)
+        private let value = RecognizeMeMutex<Value?>(nil)
 
         func get(_ create: () throws -> Value) rethrows -> Value {
             try value.withLock { slot in
@@ -44,7 +43,7 @@ nonisolated final class RecognitionPipelineRuntime: Sendable {
     }
 
     let adjudicator: UnlockAdjudicator
-    private let cache = Mutex(Cache())
+    private let cache = RecognizeMeMutex(Cache())
     private let bundle: Bundle
     private let computeUnits: MLComputeUnits
     private let antiSpoofAuditLogURL: URL
@@ -154,14 +153,14 @@ nonisolated final class RecognitionPipelineRuntime: Sendable {
 /// from transient in-memory face crops once enrollment finishes.
 nonisolated final class LazyRuntimeEnrollmentConsumer: FaceEnrollmentSampleConsumer, Sendable {
     private let runtime: RecognitionPipelineRuntime
-    private let currentTarget: Mutex<FaceEnrollmentTarget>
+    private let currentTarget: RecognizeMeMutex<FaceEnrollmentTarget>
 
     init(
         runtime: RecognitionPipelineRuntime,
         initialTarget: FaceEnrollmentTarget = .newPrimary
     ) {
         self.runtime = runtime
-        self.currentTarget = Mutex(initialTarget)
+        self.currentTarget = RecognizeMeMutex(initialTarget)
     }
 
     func setTarget(_ target: FaceEnrollmentTarget) {
@@ -176,7 +175,11 @@ nonisolated final class LazyRuntimeEnrollmentConsumer: FaceEnrollmentSampleConsu
         let runtime = self.runtime
         let target = self.target()
         return await Task.detached(priority: .userInitiated) {
-            guard let session = try? runtime.makeEnrollmentSession() else {
+            let session: EnrollmentSession
+            do {
+                session = try runtime.makeEnrollmentSession()
+            } catch {
+                NSLog("RecognizeMe: enrollment session unavailable (FacePrint model load failed): %@", String(describing: error))
                 return false
             }
             return await session.consumeEnrollmentBatch(batch, target: target)

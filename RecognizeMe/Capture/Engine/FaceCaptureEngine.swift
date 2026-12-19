@@ -20,7 +20,6 @@ import AVFoundation
 import CoreMedia
 import CoreVideo
 import Foundation
-import Synchronization
 
 @MainActor
 final class FaceCaptureEngine {
@@ -728,7 +727,7 @@ private nonisolated struct EngineConfiguredSessionBox: @unchecked Sendable {
 }
 
 private nonisolated final class EngineGenerationCounter: Sendable {
-    private let value = Mutex<UInt64>(0)
+    private let value = RecognizeMeMutex<UInt64>(0)
 
     func current() -> UInt64 {
         value.withLock { $0 }

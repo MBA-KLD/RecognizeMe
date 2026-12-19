@@ -1,0 +1,85 @@
+name: Convert CoreML models for macOS 13
+
+# Rebuilds the FacePrint and AntiSpoofLiveness models (exported for macOS 15, spec 9) for the
+# macOS 13 opset, compiles them for deployment target 13.0, and checks numerical equivalence
+# against the originals. Produces the converted models as an artifact for review/commit.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  convert:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          lfs: true
+
+      - name: Pull Git LFS assets in submodules
+        run: git submodule foreach --recursive 'git lfs pull'
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install coremltools
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install "coremltools>=8.0" numpy
+          python -c "import coremltools, numpy; print('coremltools', coremltools.__version__, 'numpy', numpy.__version__)"
+          xcrun coremlcompiler 2>&1 | head -20 || true
+
+      - name: Compile original AntiSpoofLiveness package
+        run: |
+          set -euo pipefail
+          mkdir -p out/original
+          xcrun coremlcompiler compile Models/AntiSpoofLiveness/AntiSpoofLiveness.mlpackage out/original
+          cp -R Resources/Models/FacePrintArcFace.mlmodelc out/original/
+          ls -la out/original
+
+      - name: Rebuild models for macOS 13
+        run: |
+          set -euo pipefail
+          mkdir -p out/macos13
+          for m in FacePrintArcFace AntiSpoofLiveness; do
+            echo "==> $m"
+            python Tools/ModelDowngrade/mil_to_macos13.py "out/original/$m.mlmodelc" "out/macos13/$m.mlpackage"
+          done
+
+      - name: Compile rebuilt models for deployment target 13.0
+        run: |
+          set -euo pipefail
+          mkdir -p out/compiled
+          for m in FacePrintArcFace AntiSpoofLiveness; do
+            if ! xcrun coremlcompiler compile "out/macos13/$m.mlpackage" out/compiled --deployment-target 13.0; then
+              echo "::warning::--deployment-target not accepted; compiling without it"
+              xcrun coremlcompiler compile "out/macos13/$m.mlpackage" out/compiled
+            fi
+            python -c "import json,sys; m=json.load(open(sys.argv[1]))[0]; print(sys.argv[1], 'spec', m.get('specificationVersion'), 'availability', m.get('availability'))" "out/compiled/$m.mlmodelc/metadata.json"
+          done
+
+      - name: Validate numerical equivalence
+        run: |
+          set -euo pipefail
+          for m in FacePrintArcFace AntiSpoofLiveness; do
+            echo "==> $m"
+            python Tools/ModelDowngrade/validate_equivalence.py "out/original/$m.mlmodelc" "out/compiled/$m.mlmodelc"
+          done
+
+      - name: Upload converted models
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coreml-models-macos13
+          path: |
+            out/macos13
+            out/compiled
+          if-no-files-found: warn

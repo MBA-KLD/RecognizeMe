@@ -15,7 +15,7 @@
 
 import CoreGraphics
 import Foundation
-import Synchronization
+import os
 
 /// Enrollment completion metadata.
 nonisolated struct EnrollmentInfo: Equatable, Sendable {
@@ -58,7 +58,10 @@ nonisolated final class EnrollmentSession: FaceEnrollmentSampleConsumer, Sendabl
     /// Minimum center-vs-crop self-similarity sanity gate during enrollment (rejects mixed-person batches).
     private let minIntraBatchConsistency: Float
 
-    private let state = Mutex<SessionState>(SessionState())
+    /// Diagnostics for enrollment failures (counts, scores and error descriptions only; never face data).
+    private static let logger = Logger(subsystem: "ryo.RecognizeMe", category: "Enrollment")
+
+    private let state = RecognizeMeMutex<SessionState>(SessionState())
 
     init(
         provider: any FacePrintModelProvider,
@@ -154,6 +157,7 @@ nonisolated final class EnrollmentSession: FaceEnrollmentSampleConsumer, Sendabl
         if let centerMean = FacePrintVectorMath.meanAndNormalize(centerEmbeddings), !nonCenterEmbeddings.isEmpty {
             let sims = nonCenterEmbeddings.map { FacePrintVectorMath.cosineSimilarity(centerMean, $0) }
             let meanSim = sims.reduce(Float(0), +) / Float(sims.count)
+            Self.logger.notice("Enrollment consistency: center=\(centerEmbeddings.count, privacy: .public) other=\(nonCenterEmbeddings.count, privacy: .public) meanSim=\(meanSim, format: .fixed(precision: 4), privacy: .public) min=\(self.minIntraBatchConsistency, format: .fixed(precision: 2), privacy: .public)")
             if meanSim < minIntraBatchConsistency {
                 return .cropSimilarityFailure
             }
@@ -168,6 +172,7 @@ nonisolated final class EnrollmentSession: FaceEnrollmentSampleConsumer, Sendabl
             }
             if !looSims.isEmpty {
                 let meanSim = looSims.reduce(Float(0), +) / Float(looSims.count)
+                Self.logger.notice("Enrollment leave-one-out consistency: samples=\(samples.count, privacy: .public) meanSim=\(meanSim, format: .fixed(precision: 4), privacy: .public)")
                 if meanSim < minIntraBatchConsistency {
                     return .cropSimilarityFailure
                 }
@@ -196,6 +201,7 @@ nonisolated final class EnrollmentSession: FaceEnrollmentSampleConsumer, Sendabl
                 providerID: provider.providerIdentifier
             ))
         } catch {
+            Self.logger.error("Enrollment template registration failed: \(String(describing: error), privacy: .public)")
             return .failure
         }
     }
@@ -226,6 +232,7 @@ nonisolated final class EnrollmentSession: FaceEnrollmentSampleConsumer, Sendabl
     ) async -> Bool {
         let targetUserID = target.replacingUserID ?? batch.enrollmentID
         if let precheckError = await start(userID: targetUserID, faceRole: target.role), !precheckError.isSuccess {
+            Self.logger.error("Enrollment precheck failed: \(String(describing: precheckError), privacy: .public) providerAvailable=\(self.provider.isAvailable, privacy: .public)")
             return false
         }
 
@@ -243,11 +250,19 @@ nonisolated final class EnrollmentSession: FaceEnrollmentSampleConsumer, Sendabl
                     alignedPairs.append((sample, aligned))
                 }
             }
+            Self.logger.notice("Enrollment alignment: aligned=\(alignedPairs.count, privacy: .public) of samples=\(orderedSamples.count, privacy: .public)")
             guard !alignedPairs.isEmpty else { return 0 }
 
             var features: [EnrollmentFeatureSample] = []
             features.reserveCapacity(alignedPairs.count)
-            if let outputs = try? self.provider.extractFacePrints(from: alignedPairs.map(\.crop)),
+            let batchOutputs: [FacePrintOutput]?
+            do {
+                batchOutputs = try self.provider.extractFacePrints(from: alignedPairs.map(\.crop))
+            } catch {
+                Self.logger.error("Enrollment batch inference failed: \(String(describing: error), privacy: .public)")
+                batchOutputs = nil
+            }
+            if let outputs = batchOutputs,
                outputs.count == alignedPairs.count {
                 for (pair, output) in zip(alignedPairs, outputs) {
                     features.append(EnrollmentFeatureSample(
@@ -260,8 +275,19 @@ nonisolated final class EnrollmentSession: FaceEnrollmentSampleConsumer, Sendabl
                 }
             } else {
                 // Resilient per-crop fallback if any single crop in the batch failed inference.
+                var loggedCropError = false
                 for pair in alignedPairs {
-                    if let output = try? self.provider.extractFacePrint(from: pair.crop) {
+                    let output: FacePrintOutput?
+                    do {
+                        output = try self.provider.extractFacePrint(from: pair.crop)
+                    } catch {
+                        if !loggedCropError {
+                            loggedCropError = true
+                            Self.logger.error("Enrollment per-crop inference failed: \(String(describing: error), privacy: .public)")
+                        }
+                        output = nil
+                    }
+                    if let output {
                         features.append(EnrollmentFeatureSample(
                             direction: pair.sample.direction,
                             embedding: output.embedding,
@@ -281,11 +307,17 @@ nonisolated final class EnrollmentSession: FaceEnrollmentSampleConsumer, Sendabl
         }.value
 
         guard acceptedCount > 0 else {
+            Self.logger.error("Enrollment produced no FacePrints from \(orderedSamples.count, privacy: .public) samples")
             cancel()
             return false
         }
 
         let result = await finish(usedFewerAngles: batch.usedFewerAngles)
+        if result.isSuccess {
+            Self.logger.notice("Enrollment saved: features=\(acceptedCount, privacy: .public)")
+        } else {
+            Self.logger.error("Enrollment finish failed: \(String(describing: result), privacy: .public) features=\(acceptedCount, privacy: .public)")
+        }
         return result.isSuccess
     }
 }

@@ -21,7 +21,6 @@ import CryptoKit
 import Darwin
 import Foundation
 import Sparkle
-import Synchronization
 
 private nonisolated enum VerificationFailure: Error, CustomStringConvertible {
     case assertion(String)
@@ -265,7 +264,7 @@ private nonisolated func testT4IPCCommand() throws {
     )
     try check(missing == .connectionFailed, "Unbound socket must report .connectionFailed (got \(missing))")
 
-    let mode = Mutex<RecognizeMeIPCServerReply>(.ok)
+    let mode = RecognizeMeMutex<RecognizeMeIPCServerReply>(.ok)
     let server = RecognizeMeCommandServer(socketURL: socketURL)
     let started = server.startWithReply { envelope in
         guard envelope.command == RecognizeMeIPC.Command.checkForUpdates.rawValue else { return .err }
@@ -312,7 +311,7 @@ private func testT5ControllerDelegateAuditing(tempDir: URL) throws {
         }
     }
     let auditURL = tempDir.appendingPathComponent("update-audit-t5.jsonl")
-    let isLocked = Mutex(true)
+    let isLocked = RecognizeMeMutex(true)
     var mirroredEvents: [(String, String)] = []
 
     let suiteName = "ryo.RecognizeMe.sparkleVerify.\(UUID().uuidString)"

@@ -563,7 +563,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
     )
 
     let physicalUVCAllowed = CameraDeviceSelector.isUsableExternalCamera(
-        deviceType: .external,
+        deviceType: .builtInWideAngleCamera,
         isConnected: true,
         isSuspended: false,
         transportType: 0x75736220,
@@ -579,7 +579,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
     )
     try check(
         CameraDeviceSelector.isUsableExternalCamera(
-            deviceType: .external,
+            deviceType: .builtInWideAngleCamera,
             isConnected: true,
             isSuspended: false,
             transportType: 0x75736220,
@@ -599,7 +599,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
     )
 
     let virtualCameraAllowed = CameraDeviceSelector.isUsableExternalCamera(
-        deviceType: .external,
+        deviceType: .builtInWideAngleCamera,
         isConnected: true,
         isSuspended: false,
         transportType: 0x76697274,
@@ -611,7 +611,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
     try check(!virtualCameraAllowed, "Virtual transport / naming must be rejected")
 
     let continuityCameraAllowed = CameraDeviceSelector.isUsableExternalCamera(
-        deviceType: .continuityCamera,
+        deviceType: .builtInWideAngleCamera,
         isConnected: true,
         isSuspended: false,
         transportType: 0,
@@ -623,7 +623,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
     try check(!continuityCameraAllowed, "Continuity Camera must be rejected")
 
     let thirdPartyCMIOAllowed = CameraDeviceSelector.isUsableExternalCamera(
-        deviceType: .external,
+        deviceType: .builtInWideAngleCamera,
         isConnected: true,
         isSuspended: false,
         transportType: 0x75736220,
@@ -635,7 +635,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
     try check(!thirdPartyCMIOAllowed, "Non-allowlisted third-party CMIO plug-ins must remain rejected")
 
     let suspendedCameraAllowed = CameraDeviceSelector.isUsableExternalCamera(
-        deviceType: .external,
+        deviceType: .builtInWideAngleCamera,
         isConnected: true,
         isSuspended: true,
         transportType: 0x75736220,
@@ -647,7 +647,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
     try check(!suspendedCameraAllowed, "Suspended external cameras must be rejected")
 
     let disconnectedCameraAllowed = CameraDeviceSelector.isUsableExternalCamera(
-        deviceType: .external,
+        deviceType: .builtInWideAngleCamera,
         isConnected: false,
         isSuspended: false,
         transportType: 0x75736220,
@@ -674,7 +674,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
         )
         try check(
             !CameraDeviceSelector.isUsableExternalCamera(
-                deviceType: .external,
+                deviceType: .builtInWideAngleCamera,
                 isConnected: true,
                 isSuspended: false,
                 transportType: 0x75736220,
@@ -717,7 +717,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
     try check(
         !CameraDeviceSelector.isVirtualCamera(
             transportType: 0x75736220,
-            deviceType: .external,
+            deviceType: .builtInWideAngleCamera,
             plugInBundleID: "com.apple.cmio.DAL.VDC-4",
             modelID: "Apple Studio Display Camera",
             localizedName: "Studio Display Camera"
@@ -727,7 +727,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
 
     try check(
         CameraDeviceSelector.isUsableAppleDisplayCamera(
-            deviceType: .external,
+            deviceType: .builtInWideAngleCamera,
             isConnected: true,
             isSuspended: false,
             transportType: 0x75736220,
@@ -741,7 +741,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
     )
     try check(
         CameraDeviceSelector.isUsableAppleDisplayCamera(
-            deviceType: .external,
+            deviceType: .builtInWideAngleCamera,
             isConnected: true,
             isSuspended: false,
             transportType: 0x75736220,
@@ -755,7 +755,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
     )
     try check(
         !CameraDeviceSelector.isUsableAppleDisplayCamera(
-            deviceType: .external,
+            deviceType: .builtInWideAngleCamera,
             isConnected: true,
             isSuspended: false,
             transportType: 0x75736220,
@@ -769,7 +769,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
     )
     try check(
         !CameraDeviceSelector.isUsableAppleDisplayCamera(
-            deviceType: .external,
+            deviceType: .builtInWideAngleCamera,
             isConnected: true,
             isSuspended: false,
             transportType: 0x76697274,
@@ -783,7 +783,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
     )
     try check(
         !CameraDeviceSelector.isUsableAppleDisplayCamera(
-            deviceType: .external,
+            deviceType: .builtInWideAngleCamera,
             isConnected: true,
             isSuspended: false,
             transportType: 0x626c7565, // Bluetooth ('blue')
@@ -794,7 +794,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
             localizedName: "Studio Display Camera"
         )
         && !CameraDeviceSelector.isUsableAppleDisplayCamera(
-            deviceType: .external,
+            deviceType: .builtInWideAngleCamera,
             isConnected: true,
             isSuspended: false,
             transportType: 0x61697270, // AirPlay ('airp')
@@ -808,7 +808,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
     )
     try check(
         !CameraDeviceSelector.isUsableAppleDisplayCamera(
-            deviceType: .external,
+            deviceType: .builtInWideAngleCamera,
             isConnected: true,
             isSuspended: false,
             transportType: 0x75736220,
@@ -820,9 +820,35 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
         ),
         "Screen-capture plug-in must remain rejected even if manufacturer claims Apple Inc."
     )
+    // Ventura port: `.external` (macOS 14+) is not discovered, so Apple display cameras arrive as
+    // `.builtInWideAngleCamera` and must be backed by an approved, Apple-signed external display plug-in.
     try check(
         CameraDeviceSelector.isUsableAppleDisplayCamera(
-            deviceType: .external,
+            deviceType: .builtInWideAngleCamera,
+            isConnected: true,
+            isSuspended: false,
+            transportType: 0x75736220,
+            plugInBundleID: "com.apple.cmio.uvcassistantextension",
+            hasValidPluginSignature: true,
+            manufacturer: "Apple Inc.",
+            modelID: "Apple Display Camera",
+            localizedName: "Apple Display Camera"
+        ) && !CameraDeviceSelector.isUsableAppleDisplayCamera(
+            deviceType: .builtInWideAngleCamera,
+            isConnected: true,
+            isSuspended: false,
+            transportType: 0x75736220,
+            plugInBundleID: "com.apple.cmio.uvcassistantextension",
+            hasValidPluginSignature: false,
+            manufacturer: "Apple Inc.",
+            modelID: "Apple Display Camera",
+            localizedName: "Apple Display Camera"
+        ),
+        "Apple display camera backed by an external display plug-in must require valid Apple code signature"
+    )
+    try check(
+        !CameraDeviceSelector.isUsableAppleDisplayCamera(
+            deviceType: .builtInWideAngleCamera,
             isConnected: true,
             isSuspended: false,
             transportType: 0x75736220,
@@ -831,28 +857,17 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
             manufacturer: "Apple Inc.",
             modelID: "Apple Display Camera",
             localizedName: "Apple Display Camera"
-        ) && !CameraDeviceSelector.isUsableAppleDisplayCamera(
-            deviceType: .external,
-            isConnected: true,
-            isSuspended: false,
-            transportType: 0x75736220,
-            plugInBundleID: "com.apple.cameracaptured",
-            hasValidPluginSignature: false,
-            manufacturer: "Apple Inc.",
-            modelID: "Apple Display Camera",
-            localizedName: "Apple Display Camera"
         ),
-        "Apple display camera backed by built-in capture daemon must require valid Apple code signature"
+        "Built-in capture daemon must never classify a .builtInWideAngleCamera device as an Apple display camera"
     )
 
     // Real macOS AVFCapture (`-[AVCaptureDALDevice deviceType]`) reports `.builtInWideAngleCamera`
     // (NOT `.external`) for Apple-manufactured USB/PCI display cameras such as Apple Studio Display
     // (`0x05AC:0x1114` / `0x1116` / `0x1118`) and legacy Apple displays (`DAL.VDC-4`).
     try check(
-        CameraDeviceSelector.externalCandidateDiscoveryDeviceTypes == [.builtInWideAngleCamera, .external]
-            && !CameraDeviceSelector.externalCandidateDiscoveryDeviceTypes.contains(.deskViewCamera)
-            && !CameraDeviceSelector.externalCandidateDiscoveryDeviceTypes.contains(.continuityCamera),
-        "External/Apple-display discovery must include both .builtInWideAngleCamera and .external while excluding Desk View and Continuity"
+        CameraDeviceSelector.externalCandidateDiscoveryDeviceTypes == [.builtInWideAngleCamera]
+            && !CameraDeviceSelector.externalCandidateDiscoveryDeviceTypes.contains(.deskViewCamera),
+        "External/Apple-display discovery must use the macOS 13-compatible .builtInWideAngleCamera type while excluding Desk View"
     )
     try check(
         CameraDeviceSelector.isUsableAppleDisplayCamera(
@@ -946,7 +961,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
         for fallbackManufacturer in [nil, "Unknown"] as [String?] {
             try check(
                 CameraDeviceSelector.isUsableAppleDisplayCamera(
-                    deviceType: .external,
+                    deviceType: .builtInWideAngleCamera,
                     isConnected: true,
                     isSuspended: false,
                     transportType: 0x75736220,
@@ -962,7 +977,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
     }
     try check(
         !CameraDeviceSelector.isUsableAppleDisplayCamera(
-            deviceType: .external,
+            deviceType: .builtInWideAngleCamera,
             isConnected: true,
             isSuspended: false,
             transportType: 0x75736220,
@@ -981,7 +996,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
     ] {
         try check(
             !CameraDeviceSelector.isUsableAppleDisplayCamera(
-                deviceType: .external,
+                deviceType: .builtInWideAngleCamera,
                 isConnected: true,
                 isSuspended: false,
                 transportType: 0x75736220,
@@ -1241,7 +1256,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
             modelID: "FaceTime HD Camera",
             localizedName: "FaceTime HD Camera"
         ) && !CameraDeviceSelector.isUsableBuiltInCamera(
-            deviceType: .external,
+            deviceType: .deskViewCamera, // non-wide-angle type; `.external` is macOS 14+
             isConnected: true,
             isSuspended: false,
             transportType: CameraDeviceSelector.builtInTransportType,
@@ -1298,19 +1313,18 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
         "Suspended (clamshell), disconnected, external-typed, non-physical-transport, and virtual-named built-in cameras must be rejected"
     )
 
-    // Continuity Camera detection for diagnostic PII redaction must catch both `.continuityCamera`
-    // and `.external` devices backed by `com.apple.cmio.ContinuityCaptureAgent`.
+    // Continuity Camera detection for diagnostic PII redaction keys off the
+    // `com.apple.cmio.ContinuityCaptureAgent` plug-in (`.continuityCamera` is macOS 14+).
     try check(
-        CameraDeviceSelector.isContinuityCamera(deviceType: .continuityCamera, plugInBundleID: nil)
-            && CameraDeviceSelector.isContinuityCamera(
-                deviceType: .external,
+        CameraDeviceSelector.isContinuityCamera(
+                deviceType: .builtInWideAngleCamera,
                 plugInBundleID: "com.apple.cmio.ContinuityCaptureAgent"
             )
             && !CameraDeviceSelector.isContinuityCamera(
                 deviceType: .builtInWideAngleCamera,
                 plugInBundleID: "com.apple.appleh13camerad"
             ),
-        "Continuity Camera classification must detect both deviceType and ContinuityCaptureAgent plug-in"
+        "Continuity Camera classification must detect the ContinuityCaptureAgent plug-in"
     )
 
     // Item 14: Approval identity re-verification compares uniqueID, modelID, and manufacturer.
@@ -1374,7 +1388,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
 
     try check(
         !CameraDeviceSelector.isUsableExternalCamera(
-            deviceType: .external,
+            deviceType: .builtInWideAngleCamera,
             isConnected: true,
             isSuspended: false,
             transportType: 0x77696669,
@@ -1387,7 +1401,7 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
     )
 
     let discovery = AVCaptureDevice.DiscoverySession(
-        deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera],
+        deviceTypes: [.builtInWideAngleCamera],
         mediaType: .video,
         position: .unspecified
     )
@@ -1397,7 +1411,10 @@ private nonisolated func testS3CameraSelectorAlignment() throws {
             try check(CameraDeviceSelector.isVirtualCamera(dev), "Third-party CMIO plug-in \(bundleID) must be classified as virtual")
             try check(!CameraDeviceSelector.isUsableExternalCamera(dev), "Third-party CMIO plug-in \(bundleID) must be rejected")
         }
-        if dev.deviceType == .continuityCamera {
+        if CameraDeviceSelector.isContinuityCamera(
+            deviceType: dev.deviceType,
+            plugInBundleID: CameraDeviceSelector.cmioPlugInBundleID(for: dev.uniqueID)
+        ) {
             try check(!CameraDeviceSelector.isUsableExternalCamera(dev), "Continuity Camera device must be rejected")
         }
     }
@@ -1754,7 +1771,7 @@ private func testS3EnrollmentCameraSelectionFlow() async throws {
     let obsVirtualDesc = CameraDeviceSelector.EvaluatedCameraDescriptor(
         payload: obsVirtualCand,
         uniqueID: obsVirtualCand.matchIdentity.uniqueID,
-        deviceType: .external,
+        deviceType: .builtInWideAngleCamera,
         isConnected: true,
         isSuspended: false,
         transportType: 0x76697274,

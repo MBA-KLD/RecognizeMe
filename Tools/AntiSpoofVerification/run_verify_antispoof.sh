@@ -33,7 +33,7 @@ PLIST
     cp "$ROOT/Models/AntiSpoofLiveness/manifest.json" "$APP_BUNDLE/Contents/Resources/manifest.json"
     cp "$ROOT/Models/AntiSpoofLiveness/manifest.json" "$PANE_BUNDLE/Contents/Resources/manifest.json"
     cp "$ROOT/Resources/Models/calibration_lut.json" "$APP_BUNDLE/Contents/Resources/Models/calibration_lut.json"
-    xcrun coremlcompiler compile "$ROOT/Models/AntiSpoofLiveness/AntiSpoofLiveness.mlpackage" "$APP_BUNDLE/Contents/Resources" >/dev/null
+    xcrun coremlcompiler compile "$ROOT/Models/AntiSpoofLivenessMacOS13/AntiSpoofLiveness.mlpackage" "$APP_BUNDLE/Contents/Resources" >/dev/null
 fi
 
 echo "==> Running T1-T5 CoreML anti-spoofing verification suite on $FRAMES_DIR..."

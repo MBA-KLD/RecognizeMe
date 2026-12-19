@@ -13,7 +13,6 @@
 
 import CoreGraphics
 import Foundation
-import Synchronization
 import Vision
 
 /// Match payload carrying discrete confidence tier and opaque unlock receipt (no float probability).
@@ -71,7 +70,7 @@ nonisolated final class AuthenticationSession: Sendable {
     private let matcher: IdentityMatcher
     private let adjudicator: any UnlockAdjudicating
 
-    private let state = Mutex<SessionState>(SessionState())
+    private let state = RecognizeMeMutex<SessionState>(SessionState())
 
     init(
         provider: any FacePrintModelProvider,

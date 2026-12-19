@@ -118,7 +118,6 @@ struct ExternalCameraConfirmationView: View {
                 .padding(.horizontal, TutorialLayoutConstants.standardHorizontalPadding)
             }
             .scrollIndicators(.visible)
-            .scrollBounceBehavior(.basedOnSize)
 
             VStack(alignment: .center, spacing: TutorialLayoutConstants.buttonsVerticalSpacing) {
                 FullWidthPillButton(

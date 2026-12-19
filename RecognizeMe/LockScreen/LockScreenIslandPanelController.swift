@@ -183,7 +183,7 @@ final class LockScreenIslandPanelController {
 
     /// Shows or updates the dual-panel lock-screen island instantaneously (<=1 frame, zero fade, zero first-frame drift):
     ///   1. Validates notch geometry (`resolveValidated`), refusing to present a drifting placeholder frame.
-    ///   2. Reuses prewarmed panels & persistent `@Observable`-bound SwiftUI hosts (avoiding rootView rebuild latency).
+    ///   2. Reuses prewarmed panels & persistent SwiftUI hosts observing Combine state (avoiding rootView rebuild latency).
     ///   3. Forces synchronous AppKit + SwiftUI layout and display commit while invisible (`alphaValue = 0`).
     ///   4. Attaches both panels to CGS space 401 BEFORE ordering front, then re-confirms exact frame & space.
     ///   5. Atomically reveals (`alphaValue = 1.0`) inside a disabled-actions `CATransaction` + `flush()`.
