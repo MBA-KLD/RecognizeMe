@@ -19,7 +19,7 @@ import QuartzCore
 import SwiftUI
 
 struct NotchCaptureView: View {
-    let coordinator: CaptureCoordinator
+    @ObservedObject var coordinator: CaptureCoordinator
     var language: AppLocaleOverride? = nil
 
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion

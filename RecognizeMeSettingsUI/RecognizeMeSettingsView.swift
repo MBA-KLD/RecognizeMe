@@ -142,7 +142,7 @@ struct RecognizeMeSettingsView: View {
 // MARK: - Section 0: Post-Update / Recovery Activation Notice
 
 private struct ActivationNoticeSectionView: View {
-    let model: SettingsViewModel
+    @ObservedObject var model: SettingsViewModel
     let notice: SettingsViewModel.ActivationNotice
     let message: String
 
@@ -191,7 +191,7 @@ private struct ActivationNoticeSectionView: View {
 // MARK: - Section 1: Password
 
 private struct PasswordSectionView: View {
-    let model: SettingsViewModel
+    @ObservedObject var model: SettingsViewModel
 
     private var passwordRowDescription: String {
         if model.hasEscrowedSecret {
@@ -631,7 +631,7 @@ private struct SecurityPermissionsSectionView: View {
 // MARK: - Section 4: About & Footer
 
 private struct AboutSectionView: View {
-    let model: SettingsViewModel
+    @ObservedObject var model: SettingsViewModel
 
     var body: some View {
         Section {
@@ -686,7 +686,7 @@ private struct AboutSectionView: View {
 }
 
 private struct SettingsFooterView: View {
-    let model: SettingsViewModel
+    @ObservedObject var model: SettingsViewModel
 
     private var actionButtons: some View {
         HStack(spacing: 8) {
